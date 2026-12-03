@@ -50,7 +50,25 @@ pub async fn card_in(
     currency: Option<&str>,
 ) -> Option<Value> {
     let product = db::find_by_id("products", product_id).await.ok().flatten()?;
-    let attributes = cart::attribute_map_in(product_id, locale).await.ok()?;
+    let mut attributes = cart::attribute_map_in(product_id, locale).await.ok()?;
+    // El sku puede faltar como atributo EAV (cargadores que solo escriben el
+    // flat, issue #44): el flat es la fuente canónica del listing, así que se
+    // usa como respaldo para que la ficha y el storefront no muestren SKU vacío.
+    if attributes["sku"].as_str().unwrap_or("").trim().is_empty() {
+        let flat_sku = db::select_one(
+            "SELECT `sku` FROM `product_flat` WHERE `product_id` = ? AND `sku` IS NOT NULL ORDER BY `id` LIMIT 1",
+            &[Value::from(product_id)],
+        )
+        .await
+        .ok()
+        .flatten()
+        .and_then(|row| row["sku"].as_str().map(str::to_string));
+        if let Some(sku) = flat_sku {
+            if let Some(map) = attributes.as_object_mut() {
+                map.insert("sku".into(), Value::String(sku));
+            }
+        }
+    }
     let product_type = product["type"].as_str().unwrap_or("simple").to_string();
 
     // Effective price = special_price (ventana activa) o price, rebajado
@@ -507,6 +525,21 @@ pub async fn set_attribute(product_id: i64, code: &str, value: &Value) {
 /// Escribe un valor de atributo. Los atributos `value_per_locale = 1` se
 /// guardan bajo el locale indicado (o el por defecto si no se indica);
 /// el resto son globales (`locale`/`channel` NULL).
+/// Coerción de valores booleanos de atributos: acepta booleanos JSON,
+/// números (`0` falso, cualquier otro número verdadero) y los strings
+/// habituales de editores y APIs. Ver set_attribute_in, issue #44.
+fn bool_value(value: &Value) -> bool {
+    match value {
+        Value::Bool(boolean) => *boolean,
+        Value::Number(number) => number.as_f64().unwrap_or(0.0) != 0.0,
+        Value::String(text) => matches!(
+            text.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        _ => false,
+    }
+}
+
 pub async fn set_attribute_in(product_id: i64, code: &str, value: &Value, locale: Option<&str>) {
     let attribute_id = attr_id_by_code(code).await;
     if attribute_id == 0 {
@@ -532,7 +565,10 @@ pub async fn set_attribute_in(product_id: i64, code: &str, value: &Value, locale
     let mut row = db::to_map(json!({"product_id": product_id, "attribute_id": attribute_id, "updated_at": now()}));
     // Índice directo de Map panica si la clave no existe: usar insert.
     match attribute_type.as_str() {
-        "boolean" => row.insert("boolean_value".into(), json!(value.as_bool().unwrap_or(false) as i64)),
+        // Coerción de booleanos (issue #44): el editor y los clientes REST/MCP
+        // envían `1`/`0` numéricos o "true"/"false" además de booleanos JSON
+        // estrictos; antes, un entero se convertía en `false` silenciosamente.
+        "boolean" => row.insert("boolean_value".into(), json!(bool_value(value) as i64)),
         "integer" | "select" => row.insert("integer_value".into(), value.clone()),
         "price" => row.insert("float_value".into(), value.clone()),
         "date" => row.insert("date_value".into(), value.clone()),
