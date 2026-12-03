@@ -53,6 +53,47 @@ async fn tool_locale(args: &Value) -> String {
     }
 }
 
+/// Product attributes of type `boolean` (attributes table seed).
+const BOOLEAN_ATTRIBUTE_CODES: [&str; 7] = [
+    "status",
+    "visible_individually",
+    "new",
+    "featured",
+    "manage_stock",
+    "guest_checkout",
+    "allow_rma",
+];
+
+/// Coerces boolean product attribute values to JSON booleans before handing
+/// the payload to `admin_crud`. The shared `set_attribute_in` only accepts
+/// strict JSON booleans — an integer `1` silently becomes `false` there
+/// (issue #45) — while MCP agents naturally send REST-style `1`/`0` or
+/// "true"/"false" strings. MCP-scope mitigation only: the store-facing fix
+/// (shared funnel + editor payload) is tracked separately in #45.
+fn coerce_boolean_attributes(args: &mut Value) {
+    let Some(attributes) = args.get_mut("attributes").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for (code, value) in attributes.iter_mut() {
+        if !BOOLEAN_ATTRIBUTE_CODES.contains(&code.as_str()) {
+            continue;
+        }
+        let coerced = match value {
+            Value::Bool(boolean) => Some(*boolean),
+            Value::Number(number) => Some(number.as_f64().unwrap_or(0.0) != 0.0),
+            Value::String(text) => match text.trim().to_ascii_lowercase().as_str() {
+                "1" | "true" | "yes" | "on" => Some(true),
+                "0" | "false" | "no" | "off" | "" => Some(false),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(boolean) = coerced {
+            *value = Value::Bool(boolean);
+        }
+    }
+}
+
 fn parse_json_field(row: &mut db::RowMap, key: &str) {
     let Some(raw) = row.get(key).and_then(Value::as_str) else {
         return;
@@ -1305,7 +1346,9 @@ async fn get_product_stock(product_id: i64) -> ApiResult<Value> {
 // ---------------------------------------------------------------------------
 
 async fn create_product(args: &Value) -> ApiResult<Value> {
-    let product_id = crate::support::admin_crud::create_product(args).await?;
+    let mut args = args.clone();
+    coerce_boolean_attributes(&mut args);
+    let product_id = crate::support::admin_crud::create_product(&args).await?;
     let product = products::detail(product_id).await;
     Ok(json!({ "product_id": product_id, "product": product }))
 }
@@ -1315,7 +1358,9 @@ async fn update_product(args: &Value) -> ApiResult<Value> {
     if product_id <= 0 {
         return Err(ApiError::bad_request("product_id is required."));
     }
-    crate::support::admin_crud::update_product(product_id, args).await?;
+    let mut args = args.clone();
+    coerce_boolean_attributes(&mut args);
+    crate::support::admin_crud::update_product(product_id, &args).await?;
     Ok(json!({
         "product_id": product_id,
         "product": products::detail(product_id).await
