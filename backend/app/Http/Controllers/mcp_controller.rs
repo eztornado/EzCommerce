@@ -235,12 +235,19 @@ async fn public_context(headers: &HeaderMap) -> mcp::PublicContext {
     .and_then(|row| row["code"].as_str().map(str::to_string))
     .unwrap_or_else(|| "EUR".to_string());
     let store_name = db::select_one(
+        "SELECT `name` FROM `channel_translations` WHERE `channel_id` = ? AND `locale` = ? LIMIT 1",
+        &[Value::from(channel_id), Value::String(locale.clone())],
+    )
+    .await
+    .ok()
+    .flatten()
+    .or(db::select_one(
         "SELECT `name` FROM `channel_translations` WHERE `channel_id` = ? ORDER BY `id` LIMIT 1",
         &[Value::from(channel_id)],
     )
     .await
     .ok()
-    .flatten()
+    .flatten())
     .and_then(|row| row["name"].as_str().map(str::to_string))
     .unwrap_or_else(|| "EzCommerce".to_string());
 

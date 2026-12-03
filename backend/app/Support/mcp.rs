@@ -1772,14 +1772,25 @@ async fn public_categories(ctx: &PublicContext) -> ApiResult<Value> {
     .await?;
     let mut children: std::collections::HashMap<i64, Vec<Value>> =
         std::collections::HashMap::new();
+    let mut seen: std::collections::HashSet<i64> = std::collections::HashSet::new();
     let mut total = 0;
     for row in rows {
         let Some(id) = row["id"].as_i64() else {
             continue;
         };
+        // La categoría raíz no forma parte del árbol devuelto (el árbol son
+        // sus hijos), así que tampoco cuenta en `total`.
+        if id == root_id {
+            continue;
+        }
         let parent = row["parent_id"].as_i64().unwrap_or(0);
         let name = row["name"].as_str().unwrap_or("");
         if name.trim().is_empty() {
+            continue;
+        }
+        // Dedup por id: los JOIN con traducciones pueden multiplicar filas si
+        // la tabla de traducciones tiene duplicados (ver migración 0024).
+        if !seen.insert(id) {
             continue;
         }
         total += 1;
