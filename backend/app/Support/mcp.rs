@@ -23,6 +23,36 @@ fn arg_i64(args: &Value, key: &str, default: i64) -> i64 {
     args[key].as_i64().unwrap_or(default)
 }
 
+/// Default locale of the first channel. Admin tools that read localized
+/// tables (`product_flat`, `category_translations`) use it when the agent
+/// does not pass an explicit `locale`, so listings never mix locales
+/// (see issue #42: `SELECT DISTINCT` over `product_flat` rows of several
+/// locales duplicates products whose translation differs).
+async fn channel_default_locale() -> String {
+    db::select_one(
+        "SELECT `l`.`code` FROM `locales` `l` \
+         INNER JOIN `channels` `c` ON `c`.`default_locale_id` = `l`.`id` \
+         ORDER BY `c`.`id` LIMIT 1",
+        &[],
+    )
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| row["code"].as_str().map(str::to_string))
+    .unwrap_or_else(|| "en".to_string())
+}
+
+/// Resolves the effective locale for a tool call: explicit `locale` argument
+/// first, channel default otherwise.
+async fn tool_locale(args: &Value) -> String {
+    let requested = arg_str(args, "locale");
+    if requested.is_empty() {
+        channel_default_locale().await
+    } else {
+        requested
+    }
+}
+
 fn parse_json_field(row: &mut db::RowMap, key: &str) {
     let Some(raw) = row.get(key).and_then(Value::as_str) else {
         return;
@@ -43,6 +73,7 @@ pub fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "description": "Search by name or SKU." },
+                    "locale": { "type": "string", "description": "Locale code; defaults to the channel default locale." },
                     "page": { "type": "integer", "minimum": 1, "default": 1 },
                     "per_page": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
                 },
@@ -162,7 +193,7 @@ pub fn tools() -> Value {
             "description": "List the category tree (flat, ordered by nested-set position) with translated names.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "locale": { "type": "string", "description": "Locale code, defaults to en." } },
+                "properties": { "locale": { "type": "string", "description": "Locale code; defaults to the channel default locale." } },
                 "additionalProperties": false
             }
         },
@@ -282,7 +313,7 @@ pub fn tools() -> Value {
             "description": "List CMS pages with their translated title and URL key.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "locale": { "type": "string", "description": "Locale code, defaults to en." } },
+                "properties": { "locale": { "type": "string", "description": "Locale code; defaults to the channel default locale." } },
                 "additionalProperties": false
             }
         },
@@ -350,7 +381,8 @@ pub fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "threshold": { "type": "integer", "minimum": 0, "default": 5 },
-                    "per_page": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+                    "per_page": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 },
+                    "locale": { "type": "string", "description": "Locale code; defaults to the channel default locale." }
                 },
                 "additionalProperties": false
             }
@@ -641,14 +673,16 @@ async fn list_products(args: &Value) -> ApiResult<Value> {
     let page = arg_i64(args, "page", 1).max(1);
     let per_page = arg_i64(args, "per_page", 20).clamp(1, 100);
     let search = arg_str(args, "query");
+    let locale = tool_locale(args).await;
     let mut clauses = vec![
         "`pf`.`status` = 1".to_string(),
         "`pf`.`visible_individually` = 1".to_string(),
         "`pf`.`parent_id` IS NULL".to_string(),
         "`pf`.`name` IS NOT NULL".to_string(),
         "`pf`.`product_id` IN (SELECT `id` FROM `products`)".to_string(),
+        "`pf`.`locale` = ?".to_string(),
     ];
-    let mut binds: Vec<Value> = Vec::new();
+    let mut binds: Vec<Value> = vec![Value::String(locale.clone())];
     if !search.is_empty() {
         clauses.push("(`pf`.`name` LIKE ? OR `pf`.`sku` LIKE ?)".to_string());
         binds.push(Value::String(format!("%{search}%")));
@@ -696,7 +730,7 @@ async fn list_products(args: &Value) -> ApiResult<Value> {
         .collect();
     Ok(json!({
         "data": data,
-        "meta": { "page": page, "per_page": per_page, "total": total }
+        "meta": { "page": page, "per_page": per_page, "total": total, "locale": locale }
     }))
 }
 
@@ -864,7 +898,7 @@ async fn sales_summary(args: &Value) -> ApiResult<Value> {
 // ---------------------------------------------------------------------------
 
 async fn list_categories(args: &Value) -> ApiResult<Value> {
-    let locale = args["locale"].as_str().unwrap_or("en").to_string();
+    let locale = tool_locale(args).await;
     let rows = db::select(
         "SELECT `c`.`id`, `c`.`parent_id`, `c`.`position`, `c`.`status`, `c`.`display_mode`, \
                 `ct`.`name`, `ct`.`slug`, `ct`.`url_path`, `ct`.`description` \
@@ -1100,7 +1134,7 @@ async fn get_catalog_rule(rule_id: i64) -> ApiResult<Value> {
 }
 
 async fn list_cms_pages(args: &Value) -> ApiResult<Value> {
-    let locale = args["locale"].as_str().unwrap_or("en").to_string();
+    let locale = tool_locale(args).await;
     let rows = db::select(
         "SELECT `cp`.`id`, `cp`.`layout`, `cp`.`created_at`, `cp`.`updated_at`, \
                 `ct`.`locale`, `ct`.`page_title`, `ct`.`url_key` \
@@ -1228,17 +1262,20 @@ async fn list_reviews(args: &Value) -> ApiResult<Value> {
 async fn low_stock_products(args: &Value) -> ApiResult<Value> {
     let threshold = arg_i64(args, "threshold", 5).max(0);
     let per_page = arg_i64(args, "per_page", 50).clamp(1, 200);
+    let locale = tool_locale(args).await;
     let rows = db::select(
         "SELECT `pf`.`product_id` AS `id`, MIN(`pf`.`name`) AS `name`, MIN(`pf`.`sku`) AS `sku`, \
                 MIN(`pf`.`type`) AS `type`, MIN(`pf`.`quantity`) AS `quantity`, \
                 MIN(`pf`.`base_image`) AS `base_image` \
          FROM `product_flat` `pf` \
-         WHERE `pf`.`parent_id` IS NULL AND `pf`.`status` = 1 AND `pf`.`quantity` <= ? \
+         WHERE `pf`.`parent_id` IS NULL AND `pf`.`status` = 1 \
+               AND `pf`.`name` IS NOT NULL AND `pf`.`locale` = ? \
+               AND `pf`.`quantity` <= ? \
          GROUP BY `pf`.`product_id` ORDER BY `quantity` ASC, `pf`.`product_id` DESC LIMIT ?",
-        &[Value::from(threshold), Value::from(per_page)],
+        &[Value::String(locale.clone()), Value::from(threshold), Value::from(per_page)],
     )
     .await?;
-    Ok(json!({ "threshold": threshold, "data": rows }))
+    Ok(json!({ "threshold": threshold, "locale": locale, "data": rows }))
 }
 
 async fn get_product_stock(product_id: i64) -> ApiResult<Value> {
