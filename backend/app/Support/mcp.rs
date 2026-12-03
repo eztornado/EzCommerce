@@ -5,6 +5,7 @@
 
 use larust_support::serde_json::{json, Value};
 
+use super::core;
 use super::db;
 use super::images;
 use super::products;
@@ -1406,7 +1407,10 @@ async fn update_category(args: &Value) -> ApiResult<Value> {
     }
     let locale = args["locale"].as_str().unwrap_or("en");
     crate::support::admin_crud::update_category(category_id, locale, args).await?;
-    Ok(json!({ "category_id": category_id }))
+    // Devolver el estado actualizado (issue #44): el agente verifica el
+    // resultado sin encadenar una segunda llamada.
+    let updated = get_category(category_id).await?;
+    Ok(json!({ "category_id": category_id, "category": updated }))
 }
 
 async fn delete_category(args: &Value) -> ApiResult<Value> {
@@ -1590,6 +1594,7 @@ pub async fn call_tool(name: &str, args: &Value, admin_id: i64) -> ApiResult<Val
 // Public MCP: storefront/catalog browsing for AI agents. No JWT required.
 // ---------------------------------------------------------------------------
 
+#[derive(Clone)]
 pub struct PublicContext {
     pub base_url: String,
     pub channel_id: i64,
@@ -1618,7 +1623,10 @@ pub fn public_tools() -> Value {
             "description": "Return a category and its first visible products.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "category_id": { "type": "integer" } },
+                "properties": {
+                    "category_id": { "type": "integer" },
+                    "locale": { "type": "string", "description": "Locale code; must be one of the store locales, defaults to the channel default." }
+                },
                 "required": ["category_id"],
                 "additionalProperties": false
             }
@@ -1632,6 +1640,7 @@ pub fn public_tools() -> Value {
                 "properties": {
                     "query": { "type": "string", "description": "Search by product name or SKU." },
                     "category_id": { "type": "integer" },
+                    "locale": { "type": "string", "description": "Locale code; must be one of the store locales, defaults to the channel default." },
                     "sort": {
                         "type": "string",
                         "enum": ["newest", "price_asc", "price_desc", "name_asc", "name_desc"]
@@ -1651,7 +1660,8 @@ pub fn public_tools() -> Value {
                 "properties": {
                     "product_id": { "type": "integer" },
                     "url_key": { "type": "string" },
-                    "sku": { "type": "string" }
+                    "sku": { "type": "string" },
+                    "locale": { "type": "string", "description": "Locale code; must be one of the store locales, defaults to the channel default." }
                 },
                 "additionalProperties": false
             }
@@ -2019,6 +2029,24 @@ async fn public_category(ctx: &PublicContext, category_id: i64) -> ApiResult<Val
     )
     .await?
     .ok_or_else(|| ApiError::not_found("Category not found."))?;
+    // Si el locale pedido no tiene traducción con nombre, se sirve la mejor
+    // disponible (preferencia por el locale pedido, luego cualquiera con
+    // nombre) en lugar de devolver `name: null` (issue #44).
+    let row = if row["name"].as_str().map(str::trim).unwrap_or("").is_empty() {
+        db::select_one(
+            "SELECT `c`.`id`, `c`.`parent_id`, `ct`.`name`, `ct`.`slug`, `ct`.`url_path`, \
+                    `ct`.`description`, `ct`.`meta_title`, `ct`.`meta_description` \
+             FROM `categories` `c` \
+             LEFT JOIN `category_translations` `ct` ON `ct`.`category_id` = `c`.`id` \
+             WHERE `c`.`id` = ? AND `c`.`status` = 1 \
+             ORDER BY (`ct`.`locale` = ?) DESC, `ct`.`name` IS NULL, `ct`.`id` LIMIT 1",
+            &[Value::from(category_id), Value::String(ctx.locale.clone())],
+        )
+        .await?
+        .unwrap_or(row)
+    } else {
+        row
+    };
     let products = public_search_products(
         ctx,
         &json!({ "category_id": category_id, "per_page": 8 }),
@@ -2160,7 +2188,31 @@ fn public_site_guide(ctx: &PublicContext) -> Value {
     })
 }
 
+/// Contexto efectivo de una llamada pública: si el agente pasa `locale`,
+/// se valida contra los locales habilitados del canal y se aplica; en caso
+/// contrario (o si no es válido) se mantiene el del canal (issue #44).
+async fn effective_public_context(ctx: &PublicContext, args: &Value) -> PublicContext {
+    let requested = arg_str(args, "locale");
+    if requested.is_empty() {
+        return ctx.clone();
+    }
+    let valid = core::channel_locales(ctx.channel_id)
+        .await
+        .map(|locales| {
+            locales
+                .iter()
+                .any(|locale| locale["code"].as_str() == Some(requested.as_str()))
+        })
+        .unwrap_or(false);
+    let mut effective = ctx.clone();
+    if valid {
+        effective.locale = requested;
+    }
+    effective
+}
+
 pub async fn call_public_tool(name: &str, args: &Value, ctx: &PublicContext) -> ApiResult<Value> {
+    let ctx = &effective_public_context(ctx, args).await;
     match name {
         "get_store_info" => public_store_info(ctx).await,
         "list_categories" => public_categories(ctx).await,

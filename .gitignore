@@ -13,6 +13,12 @@ backend/database/database.sqlite-shm
 backend/database/database.sqlite-wal
 backend/public/storage/
 
+# Datos de producto cargados por POCs/demos o uploads: nunca en el repo.
+# Los assets de demo del seeder (backend/public/demo/categories, /hero)
+# sí se versionan; solo los productos volcados quedan fuera.
+backend/public/demo/products/
+backend/public/demo/products/**
+
 # Flutter / frontend
 frontend/build/
 frontend/.dart_tool/
