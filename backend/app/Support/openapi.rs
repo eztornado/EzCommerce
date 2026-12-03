@@ -79,7 +79,7 @@ fn operation_id(method: &str, path: &str) -> String {
 }
 
 fn tag_for(path: &str) -> &'static str {
-    if path == "/mcp" {
+    if path.starts_with("/mcp") {
         "MCP"
     } else if path.starts_with("/docs") || path == "/openapi.json" {
         "Documentation"
@@ -272,7 +272,61 @@ fn mcp_operation() -> Value {
     })
 }
 
+fn public_mcp_operation() -> Value {
+    json!({
+        "tags": ["MCP"],
+        "summary": "Public Model Context Protocol (MCP) endpoint",
+        "description": "Stateless JSON-RPC 2.0 over HTTP for public catalog and store navigation. No authentication is required. Supported methods: initialize, notifications/initialized, ping, tools/list and tools/call. The public tools are listed in x-mcp-tools.",
+        "operationId": "post_mcp_public",
+        "requestBody": {
+            "required": true,
+            "content": {
+                "application/json": {
+                    "schema": { "$ref": "#/components/schemas/McpJsonRpcRequest" },
+                    "examples": {
+                        "toolsList": {
+                            "summary": "List public tools",
+                            "value": { "jsonrpc": "2.0", "id": 1, "method": "tools/list" }
+                        },
+                        "searchProducts": {
+                            "summary": "Search the catalog",
+                            "value": {
+                                "jsonrpc": "2.0",
+                                "id": 2,
+                                "method": "tools/call",
+                                "params": {
+                                    "name": "search_products",
+                                    "arguments": { "query": "sneaker", "per_page": 10 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "responses": {
+            "200": {
+                "description": "JSON-RPC response",
+                "content": {
+                    "application/json": {
+                        "schema": { "$ref": "#/components/schemas/McpJsonRpcResponse" }
+                    }
+                }
+            },
+            "202": { "description": "Notification accepted" }
+        },
+        "x-mcp-tools": crate::support::mcp::public_tools()
+    })
+}
+
 fn docs_operations(paths: &mut Map<String, Value>, prefix: &str) {
+    let public_mcp_path = format!("{prefix}/mcp/public");
+    if let Some(entry) = paths
+        .get_mut(&public_mcp_path)
+        .and_then(Value::as_object_mut)
+    {
+        entry.insert("post".into(), public_mcp_operation());
+    }
     let mcp_path = format!("{prefix}/mcp");
     if let Some(entry) = paths.get_mut(&mcp_path).and_then(Value::as_object_mut) {
         entry.insert("post".into(), mcp_operation());

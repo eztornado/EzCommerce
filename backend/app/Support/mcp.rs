@@ -6,6 +6,7 @@
 use larust_support::serde_json::{json, Value};
 
 use super::db;
+use super::images;
 use super::products;
 use super::response::{ApiError, ApiResult};
 use super::sales;
@@ -1500,5 +1501,583 @@ pub async fn call_tool(name: &str, args: &Value, admin_id: i64) -> ApiResult<Val
         "create_refund" => create_refund_tool(args).await,
         "save_configuration" => save_configuration(args).await,
         other => Err(ApiError::bad_request(format!("Unknown MCP tool: {other}"))),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Public MCP: storefront/catalog browsing for AI agents. No JWT required.
+// ---------------------------------------------------------------------------
+
+pub struct PublicContext {
+    pub base_url: String,
+    pub channel_id: i64,
+    pub locale: String,
+    pub currency: String,
+    pub store_name: String,
+}
+
+pub fn public_tools() -> Value {
+    json!([
+        {
+            "name": "get_store_info",
+            "title": "Get store information",
+            "description": "Return the store name, base URL, locales, currencies, navigation links and discovery resources (llms.txt, AI catalog, OpenAPI, public MCP).",
+            "inputSchema": { "type": "object", "additionalProperties": false }
+        },
+        {
+            "name": "list_categories",
+            "title": "List categories",
+            "description": "Return the visible category tree with names, slugs, URLs and nested children.",
+            "inputSchema": { "type": "object", "additionalProperties": false }
+        },
+        {
+            "name": "get_category",
+            "title": "Get category",
+            "description": "Return a category and its first visible products.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "category_id": { "type": "integer" } },
+                "required": ["category_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "search_products",
+            "title": "Search products",
+            "description": "Search the public catalog by text, category, price and sort order. Returns product cards with prices, images and storefront URLs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Search by product name or SKU." },
+                    "category_id": { "type": "integer" },
+                    "sort": {
+                        "type": "string",
+                        "enum": ["newest", "price_asc", "price_desc", "name_asc", "name_desc"]
+                    },
+                    "page": { "type": "integer", "minimum": 1, "default": 1 },
+                    "per_page": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_product",
+            "title": "Get product",
+            "description": "Return a full public product resource by id, URL key or SKU, including variants, attributes and responsive images.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "product_id": { "type": "integer" },
+                    "url_key": { "type": "string" },
+                    "sku": { "type": "string" }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_product_reviews",
+            "title": "Get product reviews",
+            "description": "Return approved customer reviews for a product.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "product_id": { "type": "integer" },
+                    "page": { "type": "integer", "minimum": 1, "default": 1 },
+                    "per_page": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+                },
+                "required": ["product_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_cms_page",
+            "title": "Get CMS page",
+            "description": "Return a public CMS page by URL key (for example terms-of-use or privacy-policy).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "url_key": { "type": "string" } },
+                "required": ["url_key"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_home",
+            "title": "Get home content",
+            "description": "Return the configured home sections: hero slides, category carousels, product carousels, banners and services content.",
+            "inputSchema": { "type": "object", "additionalProperties": false }
+        },
+        {
+            "name": "get_site_guide",
+            "title": "Get site guide",
+            "description": "Return the navigation/discovery resources available to AI agents, including llms.txt, AI catalog, OpenAPI and MCP endpoints.",
+            "inputSchema": { "type": "object", "additionalProperties": false }
+        }
+    ])
+}
+
+fn absolute_url(value: &str, base: &str) -> String {
+    if value.starts_with("http://") || value.starts_with("https://") {
+        value.to_string()
+    } else if value.starts_with('/') {
+        format!("{base}{value}")
+    } else {
+        format!("{base}/{value}")
+    }
+}
+
+fn absolutize_srcset(value: &str, base: &str) -> String {
+    value
+        .split(", ")
+        .filter_map(|candidate| {
+            let mut parts = candidate.split_whitespace();
+            let url = parts.next()?;
+            let descriptor = parts.collect::<Vec<_>>().join(" ");
+            Some(format!("{} {}", absolute_url(url, base), descriptor).trim().to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn absolutize_image_map(map: &mut larust_support::serde_json::Map<String, Value>, base: &str) {
+    if let Some(url) = map.get("url").and_then(Value::as_str) {
+        map.insert("url".into(), json!(absolute_url(url, base)));
+    }
+    if let Some(srcset) = map.get("srcset").and_then(Value::as_str) {
+        map.insert("srcset".into(), json!(absolutize_srcset(srcset, base)));
+    }
+    if let Some(srcset) = map.get("avif_srcset").and_then(Value::as_str) {
+        map.insert(
+            "avif_srcset".into(),
+            json!(absolutize_srcset(srcset, base)),
+        );
+    }
+}
+
+fn absolutize_product(mut product: Value, base: &str) -> Value {
+    if let Some(object) = product.as_object_mut() {
+        let id = object.get("id").cloned().unwrap_or(Value::Null);
+        let url_key = object
+            .get("url_key")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let path = if url_key.is_empty() {
+            format!("/product/{id}")
+        } else {
+            format!("/product/{url_key}")
+        };
+        object.insert("url".into(), json!(absolute_url(&path, base)));
+        object.insert(
+            "api_url".into(),
+            json!(format!("{base}/api/products/{id}")),
+        );
+        if let Some(image) = object.get_mut("base_image").and_then(Value::as_object_mut) {
+            absolutize_image_map(image, base);
+        }
+        if let Some(images) = object.get_mut("images").and_then(Value::as_array_mut) {
+            for image in images {
+                if let Some(map) = image.as_object_mut() {
+                    absolutize_image_map(map, base);
+                }
+            }
+        }
+    }
+    product
+}
+
+async fn public_store_info(ctx: &PublicContext) -> ApiResult<Value> {
+    let locales = db::select(
+        "SELECT `l`.`code`, `l`.`name`, `l`.`direction` FROM `channel_locales` `cl` \
+         INNER JOIN `locales` `l` ON `l`.`id` = `cl`.`locale_id` \
+         WHERE `cl`.`channel_id` = ? ORDER BY `l`.`id`",
+        &[Value::from(ctx.channel_id)],
+    )
+    .await
+    .unwrap_or_default();
+    let currencies = db::select(
+        "SELECT `c`.`code`, `c`.`name`, `c`.`symbol` FROM `channel_currencies` `cc` \
+         INNER JOIN `currencies` `c` ON `c`.`id` = `cc`.`currency_id` \
+         WHERE `cc`.`channel_id` = ? ORDER BY `c`.`id`",
+        &[Value::from(ctx.channel_id)],
+    )
+    .await
+    .unwrap_or_default();
+
+    Ok(json!({
+        "name": ctx.store_name,
+        "url": ctx.base_url,
+        "base_url": ctx.base_url,
+        "locale": ctx.locale,
+        "currency": ctx.currency,
+        "locales": locales,
+        "currencies": currencies,
+        "links": {
+            "home": format!("{}/", ctx.base_url),
+            "products": format!("{}/products", ctx.base_url),
+            "search": format!("{}/search", ctx.base_url),
+            "cart": format!("{}/cart", ctx.base_url),
+            "account": format!("{}/account", ctx.base_url)
+        },
+        "discovery": {
+            "llms_txt": format!("{}/llms.txt", ctx.base_url),
+            "ai_catalog": format!("{}/ai-catalog.json", ctx.base_url),
+            "openapi": format!("{}/api/openapi.json", ctx.base_url),
+            "mcp_public": format!("{}/api/mcp/public", ctx.base_url),
+            "mcp_admin": format!("{}/api/mcp", ctx.base_url)
+        },
+        "capabilities": [
+            "catalog search",
+            "category navigation",
+            "product details",
+            "product reviews",
+            "CMS pages",
+            "home content",
+            "public MCP"
+        ]
+    }))
+}
+
+fn attach_children(
+    parent: i64,
+    map: &mut std::collections::HashMap<i64, Vec<Value>>,
+    depth: usize,
+) -> Vec<Value> {
+    if depth > 6 {
+        return Vec::new();
+    }
+    let mut nodes = map.remove(&parent).unwrap_or_default();
+    for node in nodes.iter_mut() {
+        let id = node["id"].as_i64().unwrap_or(0);
+        let children = attach_children(id, map, depth + 1);
+        node["children"] = Value::Array(children);
+    }
+    nodes
+}
+
+async fn public_categories(ctx: &PublicContext) -> ApiResult<Value> {
+    let root_id = db::select_one(
+        "SELECT `root_category_id` FROM `channels` WHERE `id` = ? LIMIT 1",
+        &[Value::from(ctx.channel_id)],
+    )
+    .await?
+    .and_then(|row| row["root_category_id"].as_i64())
+    .unwrap_or(1);
+    let rows = db::select(
+        "SELECT `c`.`id`, `c`.`parent_id`, `c`.`position`, `ct`.`name`, `ct`.`slug`, `ct`.`url_path` \
+         FROM `categories` `c` \
+         LEFT JOIN `category_translations` `ct` ON `ct`.`category_id` = `c`.`id` AND `ct`.`locale` = ? \
+         WHERE `c`.`status` = 1 ORDER BY `c`.`position`, `c`.`id`",
+        &[Value::String(ctx.locale.clone())],
+    )
+    .await?;
+    let mut children: std::collections::HashMap<i64, Vec<Value>> =
+        std::collections::HashMap::new();
+    let mut total = 0;
+    for row in rows {
+        let Some(id) = row["id"].as_i64() else {
+            continue;
+        };
+        let parent = row["parent_id"].as_i64().unwrap_or(0);
+        let name = row["name"].as_str().unwrap_or("");
+        if name.trim().is_empty() {
+            continue;
+        }
+        total += 1;
+        children.entry(parent).or_default().push(json!({
+            "id": id,
+            "name": name,
+            "slug": row["slug"],
+            "url_path": row["url_path"],
+            "url": format!("{}/category/{}", ctx.base_url, id),
+            "children": []
+        }));
+    }
+    let tree = attach_children(root_id, &mut children, 0);
+    Ok(json!({
+        "data": tree,
+        "meta": {
+            "root_category_id": root_id,
+            "total": total,
+            "locale": ctx.locale
+        }
+    }))
+}
+
+async fn public_search_products(ctx: &PublicContext, args: &Value) -> ApiResult<Value> {
+    let page = arg_i64(args, "page", 1).max(1);
+    let per_page = arg_i64(args, "per_page", 20).clamp(1, 100);
+    let search = arg_str(args, "query");
+    let category_id = arg_i64(args, "category_id", 0);
+    let sort = arg_str(args, "sort");
+    let mut clauses = vec![
+        "`pf`.`status` = 1".to_string(),
+        "`pf`.`visible_individually` = 1".to_string(),
+        "`pf`.`parent_id` IS NULL".to_string(),
+        "`pf`.`name` IS NOT NULL".to_string(),
+        "`pf`.`locale` = ?".to_string(),
+        "`pf`.`product_id` IN (SELECT `id` FROM `products`)".to_string(),
+    ];
+    let mut binds: Vec<Value> = vec![Value::String(ctx.locale.clone())];
+    if !search.is_empty() {
+        clauses.push("(`pf`.`name` LIKE ? OR `pf`.`sku` LIKE ?)".to_string());
+        binds.push(Value::String(format!("%{search}%")));
+        binds.push(Value::String(format!("%{search}%")));
+    }
+    if category_id > 0 {
+        clauses.push(
+            "`pf`.`product_id` IN (SELECT `product_id` FROM `product_categories` WHERE `category_id` = ?)"
+                .to_string(),
+        );
+        binds.push(Value::from(category_id));
+    }
+    let where_sql = clauses.join(" AND ");
+    let order_sql = match sort.as_str() {
+        "newest" => "`pf`.`created_at` DESC, `pf`.`product_id` DESC",
+        "price_asc" => "`pf`.`price` ASC, `pf`.`product_id` DESC",
+        "price_desc" => "`pf`.`price` DESC, `pf`.`product_id` DESC",
+        "name_asc" => "`pf`.`name` ASC, `pf`.`product_id` DESC",
+        "name_desc" => "`pf`.`name` DESC, `pf`.`product_id` DESC",
+        _ => "`pf`.`product_id` DESC",
+    };
+    let total = db::scalar_i64(
+        &format!(
+            "SELECT COUNT(DISTINCT `pf`.`product_id`) FROM `product_flat` `pf` WHERE {where_sql}"
+        ),
+        &binds,
+    )
+    .await?;
+    let mut list_binds = binds;
+    list_binds.push(Value::from(per_page));
+    list_binds.push(Value::from((page - 1) * per_page));
+    let rows = db::select(
+        &format!(
+            "SELECT DISTINCT `pf`.`product_id` AS `id` FROM `product_flat` `pf` \
+             WHERE {where_sql} ORDER BY {order_sql} LIMIT ? OFFSET ?"
+        ),
+        &list_binds,
+    )
+    .await?;
+    let mut data = Vec::new();
+    for row in rows {
+        if let Some(id) = row["id"].as_i64() {
+            if let Some(card) = products::card_in(id, Some(&ctx.locale), Some(&ctx.currency)).await {
+                data.push(absolutize_product(card, &ctx.base_url));
+            }
+        }
+    }
+    Ok(json!({
+        "data": data,
+        "meta": {
+            "page": page,
+            "per_page": per_page,
+            "total": total,
+            "sort": sort,
+            "locale": ctx.locale,
+            "currency": ctx.currency,
+            "category_id": if category_id > 0 { json!(category_id) } else { Value::Null }
+        }
+    }))
+}
+
+async fn public_get_product(ctx: &PublicContext, args: &Value) -> ApiResult<Value> {
+    let mut product_id = arg_i64(args, "product_id", 0);
+    if product_id <= 0 {
+        let sku = arg_str(args, "sku");
+        let url_key = arg_str(args, "url_key");
+        if sku.is_empty() && url_key.is_empty() {
+            return Err(ApiError::bad_request(
+                "Provide product_id, sku or url_key.",
+            ));
+        }
+        product_id = db::select_one(
+            "SELECT `pf`.`product_id` AS `id` FROM `product_flat` `pf` \
+             WHERE `pf`.`locale` = ? AND (`pf`.`sku` = ? OR `pf`.`url_key` = ?) \
+             ORDER BY `pf`.`parent_id` IS NOT NULL, `pf`.`product_id` LIMIT 1",
+            &[
+                Value::String(ctx.locale.clone()),
+                Value::String(sku),
+                Value::String(url_key),
+            ],
+        )
+        .await?
+        .and_then(|row| row["id"].as_i64())
+        .unwrap_or(0);
+    }
+    if product_id <= 0 {
+        return Err(ApiError::not_found("Product not found."));
+    }
+    match products::detail_in(product_id, Some(&ctx.locale), Some(&ctx.currency)).await {
+        Some(product) => Ok(absolutize_product(product, &ctx.base_url)),
+        None => Err(ApiError::not_found("Product not found.")),
+    }
+}
+
+async fn public_category(ctx: &PublicContext, category_id: i64) -> ApiResult<Value> {
+    if category_id <= 0 {
+        return Err(ApiError::bad_request("category_id is required."));
+    }
+    let row = db::select_one(
+        "SELECT `c`.`id`, `c`.`parent_id`, `ct`.`name`, `ct`.`slug`, `ct`.`url_path`, \
+                `ct`.`description`, `ct`.`meta_title`, `ct`.`meta_description` \
+         FROM `categories` `c` \
+         LEFT JOIN `category_translations` `ct` ON `ct`.`category_id` = `c`.`id` AND `ct`.`locale` = ? \
+         WHERE `c`.`id` = ? AND `c`.`status` = 1 LIMIT 1",
+        &[Value::String(ctx.locale.clone()), Value::from(category_id)],
+    )
+    .await?
+    .ok_or_else(|| ApiError::not_found("Category not found."))?;
+    let products = public_search_products(
+        ctx,
+        &json!({ "category_id": category_id, "per_page": 8 }),
+    )
+    .await?;
+    Ok(json!({
+        "category": {
+            "id": row["id"],
+            "parent_id": row["parent_id"],
+            "name": row["name"],
+            "slug": row["slug"],
+            "url_path": row["url_path"],
+            "description": row["description"],
+            "meta_title": row["meta_title"],
+            "meta_description": row["meta_description"],
+            "url": format!("{}/category/{}", ctx.base_url, category_id)
+        },
+        "products": products["data"],
+        "products_meta": products["meta"]
+    }))
+}
+
+async fn public_product_reviews(ctx: &PublicContext, args: &Value) -> ApiResult<Value> {
+    let product_id = arg_i64(args, "product_id", 0);
+    if product_id <= 0 {
+        return Err(ApiError::bad_request("product_id is required."));
+    }
+    let page = arg_i64(args, "page", 1).max(1);
+    let per_page = arg_i64(args, "per_page", 10).clamp(1, 50);
+    Ok(products::reviews(product_id, page, per_page).await)
+}
+
+async fn public_cms_page(ctx: &PublicContext, args: &Value) -> ApiResult<Value> {
+    let url_key = arg_str(args, "url_key");
+    if url_key.is_empty() {
+        return Err(ApiError::bad_request("url_key is required."));
+    }
+    let page = db::select_one(
+        "SELECT `cp`.`id`, `ct`.`page_title`, `ct`.`url_key`, `ct`.`html_content`, \
+                `ct`.`meta_title`, `ct`.`meta_description`, `ct`.`meta_keywords` \
+         FROM `cms_page_translations` `ct` \
+         INNER JOIN `cms_pages` `cp` ON `cp`.`id` = `ct`.`cms_page_id` \
+         WHERE `ct`.`url_key` = ? AND (`ct`.`locale` = ? OR `ct`.`locale` IS NULL) \
+         ORDER BY `ct`.`locale` IS NULL, `ct`.`id` LIMIT 1",
+        &[
+            Value::String(url_key.clone()),
+            Value::String(ctx.locale.clone()),
+        ],
+    )
+    .await?
+    .ok_or_else(|| ApiError::not_found("CMS page not found."))?;
+    Ok(json!({
+        "id": page["id"],
+        "title": page["page_title"],
+        "url_key": page["url_key"],
+        "html_content": page["html_content"],
+        "meta_title": page["meta_title"],
+        "meta_description": page["meta_description"],
+        "meta_keywords": page["meta_keywords"],
+        "api_url": format!("{}/api/cms/page/{}", ctx.base_url, url_key)
+    }))
+}
+
+async fn public_home(ctx: &PublicContext) -> ApiResult<Value> {
+    let rows = db::select(
+        "SELECT `ts`.`id`, `ts`.`type`, `ts`.`name`, `ts`.`sort_order`, `tst`.`options` \
+         FROM `theme_sections` `ts` \
+         LEFT JOIN `theme_section_translations` `tst` ON `tst`.`theme_section_id` = `ts`.`id` AND `tst`.`locale` = ? \
+         WHERE `ts`.`status` = 1 AND `ts`.`channel_id` = ? ORDER BY `ts`.`sort_order`",
+        &[Value::String(ctx.locale.clone()), Value::from(ctx.channel_id)],
+    )
+    .await?;
+    let mut sections = Vec::new();
+    for mut row in rows {
+        if let Some(options) = row.get("options").and_then(Value::as_str) {
+            row.insert(
+                "options".into(),
+                larust_support::serde_json::from_str::<Value>(options)
+                    .unwrap_or(Value::Null),
+            );
+        }
+        let mut value = Value::Object(row);
+        if value["type"].as_str() == Some("image_carousel") {
+            if let Some(slides) = value["options"]["slides"].as_array_mut() {
+                for slide in slides {
+                    if let Some(image) = slide["image"].as_str() {
+                        let path = image.strip_prefix("/storage/").unwrap_or(image);
+                        let alt = slide["title"].as_str().unwrap_or("");
+                        let mut image_data = images::image_resource(path, alt);
+                        if let Some(map) = image_data.as_object_mut() {
+                            absolutize_image_map(map, &ctx.base_url);
+                        }
+                        slide["image_data"] = image_data;
+                    }
+                }
+            }
+        } else if let Some(image) = value["options"]["image"].as_str() {
+            let path = image.strip_prefix("/storage/").unwrap_or(image);
+            let alt = value["options"]["title"].as_str().unwrap_or("");
+            let mut image_data = images::image_resource(path, alt);
+            if let Some(map) = image_data.as_object_mut() {
+                absolutize_image_map(map, &ctx.base_url);
+            }
+            value["options"]["image_data"] = image_data;
+        }
+        sections.push(value);
+    }
+    Ok(json!({ "data": sections }))
+}
+
+fn public_site_guide(ctx: &PublicContext) -> Value {
+    json!({
+        "store": ctx.store_name,
+        "base_url": ctx.base_url,
+        "llms_txt": format!("{}/llms.txt", ctx.base_url),
+        "ai_catalog": format!("{}/ai-catalog.json", ctx.base_url),
+        "openapi": format!("{}/api/openapi.json", ctx.base_url),
+        "mcp_public": format!("{}/api/mcp/public", ctx.base_url),
+        "mcp_admin": format!("{}/api/mcp", ctx.base_url),
+        "navigation": {
+            "home": format!("{}/", ctx.base_url),
+            "products": format!("{}/products", ctx.base_url),
+            "search": format!("{}/search", ctx.base_url),
+            "cart": format!("{}/cart", ctx.base_url),
+            "account": format!("{}/account", ctx.base_url)
+        },
+        "public_tools": [
+            "get_store_info",
+            "list_categories",
+            "get_category",
+            "search_products",
+            "get_product",
+            "get_product_reviews",
+            "get_cms_page",
+            "get_home",
+            "get_site_guide"
+        ],
+        "notes": "Public tools are read-only and do not require authentication. Use search_products and get_product to browse the catalog, list_categories/get_category to navigate, and get_home for current offers. The admin MCP at /api/mcp requires an admin JWT."
+    })
+}
+
+pub async fn call_public_tool(name: &str, args: &Value, ctx: &PublicContext) -> ApiResult<Value> {
+    match name {
+        "get_store_info" => public_store_info(ctx).await,
+        "list_categories" => public_categories(ctx).await,
+        "get_category" => public_category(ctx, arg_i64(args, "category_id", 0)).await,
+        "search_products" => public_search_products(ctx, args).await,
+        "get_product" => public_get_product(ctx, args).await,
+        "get_product_reviews" => public_product_reviews(ctx, args).await,
+        "get_cms_page" => public_cms_page(ctx, args).await,
+        "get_home" => public_home(ctx).await,
+        "get_site_guide" => Ok(public_site_guide(ctx)),
+        other => Err(ApiError::bad_request(format!("Unknown public MCP tool: {other}"))),
     }
 }

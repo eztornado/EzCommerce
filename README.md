@@ -66,7 +66,7 @@ Designed to be deployed with Docker (Docker Compose / Coolify) using
 - SQL migrations with dual dialect (SQLite/MySQL) and idempotent seeders
 - Product image pipeline: EXIF orientation, responsive resizing and
   AVIF/JPEG/PNG encoding with immutable caching
-- OpenAPI 3.0 document, Swagger UI and a JWT-protected MCP tool server
+- OpenAPI 3.0 document, Swagger UI and public/admin MCP tool servers
 - Service health at `/up` and image storage with static serving
 
 ## Repository Structure
@@ -295,8 +295,12 @@ collections use the standard form `{data, links, meta}`.
   same admin JWT as the admin API (`Authorization: Bearer <token>`). Supports
   `initialize`, `tools/list` and `tools/call`; it is documented in the OpenAPI
   document with its tools and JWT security scheme.
+- Public MCP server: `POST /api/mcp/public`, no authentication, read-only
+  catalog and store navigation for AI agents. Tools: `get_store_info`,
+  `list_categories`, `get_category`, `search_products`, `get_product`,
+  `get_product_reviews`, `get_cms_page`, `get_home`, `get_site_guide`.
 
-MCP tools (full schemas are returned by `tools/list` and shown in the OpenAPI
+Admin MCP tools (full schemas are returned by `tools/list` and shown in the OpenAPI
 `x-mcp-tools` extension):
 
 - Catalog: `list_products`, `get_product`, `list_categories`, `get_category`,
@@ -400,8 +404,8 @@ Diseñado para desplegarse dockerizado (Docker Compose / Coolify) con
 - Migraciones SQL con doble dialecto (SQLite/MySQL) y seeders idempotentes
 - Pipeline de imágenes de producto: orientación EXIF, redimensionado
   responsivo y codificación AVIF/JPEG/PNG con caché inmutable
-- Documento OpenAPI 3.0, Swagger UI y servidor de herramientas MCP protegido
-  por JWT
+- Documento OpenAPI 3.0, Swagger UI y servidores de herramientas MCP público y
+  de administración
 - Salud del servicio en `/up` y almacenamiento de imágenes con servir estático
 
 ## Estructura del repositorio
@@ -636,8 +640,13 @@ colecciones paginadas usan la forma estándar `{data, links, meta}`.
   mismo JWT de administración que el API (`Authorization: Bearer <token>`).
   Soporta `initialize`, `tools/list` y `tools/call`; aparece documentado en el
   OpenAPI con sus herramientas y el esquema de seguridad JWT.
+- Servidor MCP público: `POST /api/mcp/public`, sin autenticación, solo lectura
+  para consulta de catálogo y navegación de la tienda. Herramientas:
+  `get_store_info`, `list_categories`, `get_category`, `search_products`,
+  `get_product`, `get_product_reviews`, `get_cms_page`, `get_home`,
+  `get_site_guide`.
 
-Herramientas MCP (los esquemas completos se devuelven en `tools/list` y se
+Herramientas MCP de administración (los esquemas completos se devuelven en `tools/list` y se
 muestran en la extensión `x-mcp-tools` del OpenAPI):
 
 - Catálogo: `list_products`, `get_product`, `list_categories`, `get_category`,
@@ -715,7 +724,7 @@ Docker（Docker Compose / Coolify）でデプロイ可能で、本番環境で�
 - ブッキングタイプ商品のスロット別予約
 - SQLite/MySQLの二重ダイアレクト対応SQLマイグレーションと冪等なシーダー
 - 商品画像パイプライン：EXIF向き補正、レスポンシブリサイズ、AVIF/JPEG/PNGエンコード、イミュータブルキャッシュ
-- OpenAPI 3.0ドキュメント、Swagger UI、JWTで保護されたMCPツールサーバー
+- OpenAPI 3.0ドキュメント、Swagger UI、公開/管理MCPツールサーバー
 - `/up`でのサービスヘルスチェックと静的配信付き画像ストレージ
 
 ## リポジトリ構造
@@ -905,8 +914,9 @@ GitHub Actions（`.github/workflows/ci.yml`）は各プッシュ時に検証し�
 - Swagger UI：`http://<host>/api/docs`（公開）。`/docs`はそこへリダイレクトします。
 - OpenAPI 3.0 JSON：`http://<host>/api/openapi.json`。
 - MCPサーバー：`POST /api/mcp`、HTTP上のJSON-RPC 2.0。管理APIと同じ管理者JWTで認証します（`Authorization: Bearer <token>`）。`initialize`、`tools/list`、`tools/call`に対応し、OpenAPIドキュメントにツールとJWTセキュリティスキームが記載されます。
+- 公開MCPサーバー：`POST /api/mcp/public`、認証不要、カタログ閲覧とストアナビゲーション用の読み取り専用。ツール：`get_store_info`、`list_categories`、`get_category`、`search_products`、`get_product`、`get_product_reviews`、`get_cms_page`、`get_home`、`get_site_guide`。
 
-MCPツール（完全なスキーマは`tools/list`とOpenAPIの`x-mcp-tools`で確認できます）：
+管理MCPツール（完全なスキーマは`tools/list`とOpenAPIの`x-mcp-tools`で確認できます）：
 
 - カタログ：`list_products`、`get_product`、`list_categories`、`get_category`、
   `list_attributes`、`list_attribute_families`、`get_product_stock`、

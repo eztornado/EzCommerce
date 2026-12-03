@@ -171,6 +171,21 @@ impl AgenticController {
         md.push_str(&format!("- [Listado de productos]({}/api/products)\n", site.base_url));
         md.push_str(&format!("- [Listado de categorías]({}/api/categories)\n", site.base_url));
         md.push_str(&format!("- [Documentación OpenAPI]({}/api/openapi.json)\n", site.base_url));
+        md.push('\n');
+
+        md.push_str("## MCP público (agentes de IA)\n\n");
+        md.push_str(&format!(
+            "- Endpoint JSON-RPC 2.0: `POST {}/api/mcp/public`\n",
+            site.base_url
+        ));
+        md.push_str("- Sin autenticación. Solo lectura.\n");
+        md.push_str(
+            "- Herramientas: `get_store_info`, `list_categories`, `get_category`, `search_products`, `get_product`, `get_product_reviews`, `get_cms_page`, `get_home`, `get_site_guide`.\n",
+        );
+        md.push_str(&format!(
+            "- Documentación: {}/api/openapi.json y {}/ai-catalog.json\n",
+            site.base_url, site.base_url
+        ));
 
         markdown_response(md)
     }
@@ -249,6 +264,20 @@ impl AgenticController {
                     "representativeQueries": [
                         "¿Qué endpoints públicos tiene la API de la tienda?",
                         "¿Cómo se añade un producto al carrito vía API?"
+                    ],
+                },
+                {
+                    "identifier": format!("urn:air:{domain}:api:mcp-public"),
+                    "displayName": format!("{name} — MCP público de catálogo y navegación"),
+                    "type": "application/json",
+                    "url": format!("{base}/api/mcp/public"),
+                    "description": "Servidor MCP JSON-RPC 2.0 público y de solo lectura para que agentes de IA consulten la tienda: información de la tienda, árbol de categorías, búsqueda de productos, fichas, reseñas, páginas CMS y contenido de la home.",
+                    "capabilities": ["catalog", "search", "categories", "product-details", "reviews", "cms", "home", "navigation"],
+                    "representativeQueries": [
+                        "Busca productos de electrónica en la tienda",
+                        "Muéstrame las categorías disponibles",
+                        "Dame la ficha del producto EZ-SNEAKER-01",
+                        "¿Qué ofertas hay en la página de inicio?"
                     ],
                 },
             ],

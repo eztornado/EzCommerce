@@ -33,6 +33,7 @@ pub fn routes() -> Router {
         .get("/.well-known/ard.json", AgenticController::ai_catalog)
         .get("/.well-known/ai-catalog.json", AgenticController::ai_catalog)
         .post("/mcp", McpController::handle)
+        .post("/mcp/public", McpController::handle_public)
         .post("/webhooks/stripe", StripeController::webhook)
         // ------------------------------------------------------------------
         // Categories
