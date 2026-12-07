@@ -3,7 +3,7 @@ import { IconChevronDown, IconFilter, IconGridDots, IconList, IconSearch } from 
 import { api } from '../../api/client';
 import { shopQuery } from '../../store';
 import { useShopReload } from '../../lib/hooks';
-import ProductCard from './ProductCard';
+import { useThemeComponents } from '../context';
 import { t } from '../../i18n';
 import type { ProductCard as ProductCardModel } from '../../types';
 
@@ -39,6 +39,9 @@ const SORTS = [
 ];
 
 export default function ProductListing({ title, description, categoryId, search, eyebrow }: Props) {
+  // La tarjeta se resuelve por contexto: un tema que la sobreescriba se ve
+  // reflejado en este listado heredado (#48).
+  const { ProductCard } = useThemeComponents();
   const reload = useShopReload();
   const [products, setProducts] = useState<ProductCardModel[]>([]);
   const [meta, setMeta] = useState<{ current_page: number; last_page: number; total: number; per_page: number }>({

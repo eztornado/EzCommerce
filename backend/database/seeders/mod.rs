@@ -104,6 +104,7 @@ pub async fn run() -> Result<(), AppError> {
     if config["seed_demo_data"].as_bool().unwrap_or(true) {
         seed_demo_catalog().await?;
         seed_demo_home().await?;
+        seed_demo_theme_home().await?;
         seed_demo_media().await?;
         seed_demo_attributes().await?;
         seed_demo_cart_rules().await?;
@@ -1089,6 +1090,53 @@ async fn seed_demo_home() -> Result<(), AppError> {
     .await
     .map_err(internal)?;
 
+    Ok(())
+}
+
+/// Home del tema demo (#48): una sección estática con theme_code 'demo' para
+/// que el tema de ejemplo tenga contenido propio al activarlo por canal.
+async fn seed_demo_theme_home() -> Result<(), AppError> {
+    let pool = pool()?;
+    let existing: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM `theme_sections` WHERE `theme_code` = 'demo'",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(internal)?;
+    if existing > 0 {
+        return Ok(());
+    }
+    let stamp = now();
+    // db::insert devuelve el id real del INSERT (last_insert_id robusto por
+    // dialecto, ver Support/db.rs): MAX(id) posterior asociaría la traducción
+    // a la fila equivocada si otra sección se inserta entre ambas (#48, review
+    // PR #49).
+    let section_id: i64 = crate::support::db::insert(
+        "theme_sections",
+        &json!({
+            "type": "static_content",
+            "name": "Demo banner",
+            "sort_order": 1,
+            "status": 1,
+            "channel_id": 1,
+            "theme_code": "demo",
+            "created_at": stamp,
+            "updated_at": stamp,
+        }),
+    )
+    .await
+    .map_err(internal)?;
+    let _ = sqlx::query(
+        "INSERT INTO `theme_section_translations` (`theme_section_id`, `locale`, `options`) VALUES (?, 'en', ?)",
+    )
+    .bind(section_id)
+    .bind(
+        json!({"title": "Demo theme works", "subtitle": "Sections per theme", "button": {"title": "Shop now", "link": "/products"}})
+            .to_string(),
+    )
+    .execute(pool)
+    .await
+    .map_err(internal)?;
     Ok(())
 }
 

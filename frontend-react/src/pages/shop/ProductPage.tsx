@@ -7,14 +7,13 @@ import { formatLabel, money, stripHtml } from '../../lib/format';
 import { addToCart } from '../../lib/cart';
 import { useShopReload } from '../../lib/hooks';
 import { intlLocale, t } from '../../i18n';
-import Stars from '../../components/shop/Stars';
-import ProductCard from '../../components/shop/ProductCard';
-import ProductImage from '../../components/shop/ProductImage';
+import { useThemeComponents } from '../../themes';
 import type { ProductCard as ProductCardModel, ProductImageModel } from '../../types';
 
 export default function ProductPage() {
   const { key } = useParams();
   const reload = useShopReload();
+  const { Stars, ProductCard, ProductImage } = useThemeComponents();
   const navigate = useNavigate();
   const loggedIn = useAuth((state) => state.loggedIn);
   const [product, setProduct] = useState<any>(null);

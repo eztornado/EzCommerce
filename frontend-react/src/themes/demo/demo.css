@@ -1,0 +1,33 @@
+/* Tema demo (#48): estilos propios mínimos. El CSS del tema default
+   (bagisto.css) sigue global como base compartida; este tema añade lo que
+   necesita su chrome Mantine. Los estilos de componentes de Mantine se
+   importan desde demo/index.tsx (@mantine/core/styles.css) para que solo
+   descarguen si el canal tiene este tema activo. */
+
+.demo-nav-link {
+  text-decoration: none;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 4px 2px;
+  border-bottom: 2px solid transparent;
+}
+
+.demo-nav-link.active,
+.demo-nav-link:hover {
+  border-bottom-color: var(--mantine-color-teal-8);
+  color: var(--mantine-color-teal-8);
+}
+
+/* Los slots heredados del default (carruseles/grid) envuelven las Cards de
+   Mantine: altura completa para que las tarjetas igualen su fila. */
+.demo-theme .shop-carousel-item > *,
+.demo-theme .product-grid > * {
+  height: 100%;
+}
+
+.demo-footer {
+  border-top: 1px solid var(--mantine-color-gray-3);
+  padding: 18px 0;
+  margin-top: 24px;
+}

@@ -1,8 +1,7 @@
 import { Link } from 'react-router-dom';
 import { IconHeart, IconShoppingBag, IconEye } from '@tabler/icons-react';
 import { stripHtml } from '../../lib/format';
-import Stars from './Stars';
-import ProductImage from './ProductImage';
+import { useThemeComponents } from '../context';
 import { t } from '../../i18n';
 import type { ProductCard as ProductCardModel } from '../../types';
 
@@ -13,6 +12,9 @@ interface Props {
 }
 
 export default function ProductCard({ product, className = '', list = false }: Props) {
+  // Slots por contexto: un tema que sobreescriba Stars/ProductImage se
+  // propaga también a esta tarjeta por composición (#48).
+  const { Stars, ProductImage } = useThemeComponents();
   const href = `/product/${product.url_key ?? product.id}`;
   const rating = product.ratings?.average ?? 0;
   const reviews = product.ratings?.total ?? product.reviews?.total ?? 0;

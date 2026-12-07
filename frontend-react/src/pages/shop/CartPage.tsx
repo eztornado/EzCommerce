@@ -7,11 +7,12 @@ import { mediaUrl, formattedMoney } from '../../lib/format';
 import { updateCartQty, removeCartItem } from '../../lib/cart';
 import { useShopReload } from '../../lib/hooks';
 import { t } from '../../i18n';
-import ProductCard from '../../components/shop/ProductCard';
+import { useThemeComponents } from '../../themes';
 import type { ProductCard as ProductCardModel } from '../../types';
 
 export default function CartPage() {
   const reload = useShopReload();
+  const { ProductCard } = useThemeComponents();
   const cart = useCart((state) => state.cart);
   const refresh = useCart((state) => state.refresh);
   const [busy, setBusy] = useState<number | null>(null);

@@ -16,8 +16,7 @@ import { api } from '../../api/client';
 import { useAuth, shopQuery } from '../../store';
 import { formatDate, initials, mediaUrl, statusColor } from '../../lib/format';
 import { addToCart } from '../../lib/cart';
-import Stars from '../../components/shop/Stars';
-import ShopModal from '../../components/shop/ShopModal';
+import { useThemeComponents } from '../../themes';
 import { t } from '../../i18n';
 
 const NAV = [
@@ -30,6 +29,7 @@ const NAV = [
 export default function AccountPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { Stars, ShopModal } = useThemeComponents();
   const loggedIn = useAuth((state) => state.loggedIn);
   const customer = useAuth((state) => state.customer);
   const restore = useAuth((state) => state.restore);
@@ -228,6 +228,7 @@ function ProfilePanel({ onSaved }: { onSaved: (message: string) => void }) {
 }
 
 function OrdersPanel() {
+  const { ShopModal } = useThemeComponents();
   const [orders, setOrders] = useState<any[]>([]);
   const [meta, setMeta] = useState<any>(null);
   const [detail, setDetail] = useState<any>(null);
@@ -384,6 +385,7 @@ function OrdersPanel() {
 }
 
 function AddressesPanel() {
+  const { ShopModal } = useThemeComponents();
   const [addresses, setAddresses] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
@@ -608,6 +610,7 @@ function AddressesPanel() {
 }
 
 function WishlistPanel() {
+  const { Stars } = useThemeComponents();
   const [items, setItems] = useState<any[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
 

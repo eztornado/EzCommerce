@@ -18,6 +18,7 @@ import { api } from '../../api/client';
 import { AdminPageHeader } from '../../components/admin/ui';
 import { t } from '../../i18n';
 import { useShop } from '../../store';
+import { AVAILABLE_THEMES } from '../../themes';
 
 interface Section {
   id: number;
@@ -25,6 +26,7 @@ interface Section {
   name: string;
   sort_order: number;
   status: number;
+  theme_code?: string;
   options: any;
 }
 
@@ -72,6 +74,9 @@ const OPTION_TEMPLATES: Record<string, any> = {
 export default function AppearancePage() {
   const locales = useShop((state) => state.context?.locales ?? []);
   const [locale, setLocale] = useState('en');
+  // Cada tema tiene su propia composición de home (theme_sections.theme_code,
+  // #48): el selector filtra el listado y etiqueta las secciones nuevas.
+  const [theme, setTheme] = useState('default');
   const [sections, setSections] = useState<Section[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -81,11 +86,12 @@ export default function AppearancePage() {
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ type: 'image_carousel', name: '', status: 1, options: '{}' });
 
-  const load = async (target = locale) => {
+  const load = async (target = locale, themeCode = theme) => {
     setLoading(true);
     setError('');
     try {
-      const data = await api.adminGet(`admin/appearance/sections/list/${target}`);
+      const query = themeCode ? `?theme=${encodeURIComponent(themeCode)}` : '';
+      const data = await api.adminGet(`admin/appearance/sections/list/${target}${query}`);
       setSections(Array.isArray(data) ? data : data?.data ?? []);
     } catch (requestError: any) {
       setError(requestError?.message ?? t('Unable to load the appearance sections.'));
@@ -96,9 +102,9 @@ export default function AppearancePage() {
   };
 
   useEffect(() => {
-    load(locale);
+    load(locale, theme);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locale]);
+  }, [locale, theme]);
 
   const openCreate = () => {
     setForm({ type: 'image_carousel', name: '', status: 1, options: JSON.stringify(OPTION_TEMPLATES.image_carousel, null, 2) });
@@ -155,6 +161,7 @@ export default function AppearancePage() {
           status: form.status,
           sort: sections.length + 1,
           locale,
+          theme_code: theme,
           options,
         });
         setNotice(t('The section has been created.'));
@@ -218,9 +225,21 @@ export default function AppearancePage() {
     <div>
       <AdminPageHeader
         title={t('Appearance')}
-        subtitle={t('Compose the storefront home page from reusable sections, per locale.')}
+        subtitle={t('Compose the storefront home page from reusable sections, per locale and theme.')}
         actions={
           <>
+            <select
+              className="admin-input admin-input-inline"
+              value={theme}
+              onChange={(event) => setTheme(event.target.value)}
+              aria-label={t('Theme')}
+            >
+              {AVAILABLE_THEMES.map((entry) => (
+                <option key={entry.code} value={entry.code}>
+                  {entry.name}
+                </option>
+              ))}
+            </select>
             <select className="admin-input admin-input-inline" value={locale} onChange={(event) => setLocale(event.target.value)}>
               {(locales.length ? locales : [{ code: 'en', name: 'English' }]).map((entry: any) => (
                 <option key={entry.code} value={entry.code}>

@@ -6,7 +6,7 @@ import { mediaUrl } from './lib/format';
 import ErrorBoundary from './components/ErrorBoundary';
 import RouteSkeleton from './components/RouteSkeleton';
 
-import ShopLayout from './components/shop/ShopLayout';
+import ShopThemeRoot from './themes';
 import HomePage from './pages/shop/HomePage';
 
 // Rutas secundarias y todo el panel se cargan bajo demanda: el storefront
@@ -195,8 +195,8 @@ export default function App() {
       <ErrorBoundary>
       <Suspense fallback={<RouteSkeleton />}>
       <Routes>
-        {/* Storefront */}
-        <Route element={<ShopLayout />}>
+        {/* Storefront — tema activo del canal (#48) */}
+        <Route element={<ShopThemeRoot />}>
           <Route index element={<HomePage />} />
           <Route path="/products" element={<SearchPage />} />
           <Route path="/search" element={<SearchPage />} />
