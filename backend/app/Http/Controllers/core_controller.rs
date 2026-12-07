@@ -67,17 +67,31 @@ impl CoreController {
         json_ok(json!({"data": grouped, "message": Value::Null}))
     }
 
-    /// `GET /api/core/home` - the enabled theme sections of the channel
-    /// (home page composition), mirroring `SectionRepository::findAllOfType`.
+    /// `GET /api/core/home` - the enabled theme sections of the channel for
+    /// its active theme (home page composition), mirroring
+    /// `SectionRepository::findAllOfType`. Cada tema tiene su propia
+    /// composición (#48): `theme_sections.theme_code` = tema del canal
+    /// (`channels.theme`, fallback 'default').
     pub async fn home(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let _ = &headers;
         let locale = query.get("locale").cloned().unwrap_or_else(|| "en".to_string());
+        // Igual que el resto del controlador público, el home resuelve el
+        // canal 1 (pendiente de generalizar por Host como /core/context).
+        let theme_code: String = db::select_one(
+            "SELECT COALESCE(NULLIF(`theme`, ''), 'default') AS `theme` FROM `channels` WHERE `id` = 1",
+            &[],
+        )
+        .await
+        .ok()
+        .flatten()
+        .and_then(|row| row.get("theme").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| "default".to_string());
         let rows = db::select(
             "SELECT `ts`.`id`, `ts`.`type`, `ts`.`name`, `ts`.`sort_order`, `tst`.`options` \
              FROM `theme_sections` `ts` \
              LEFT JOIN `theme_section_translations` `tst` ON `tst`.`theme_section_id` = `ts`.`id` AND `tst`.`locale` = ? \
-             WHERE `ts`.`status` = 1 AND `ts`.`channel_id` = 1 ORDER BY `ts`.`sort_order`",
-            &[Value::String(locale)],
+             WHERE `ts`.`status` = 1 AND `ts`.`channel_id` = 1 AND `ts`.`theme_code` = ? ORDER BY `ts`.`sort_order`",
+            &[Value::String(locale), Value::String(theme_code)],
         )
         .await
         .unwrap_or_default();

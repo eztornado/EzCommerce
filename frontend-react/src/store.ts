@@ -12,6 +12,7 @@ export interface ShopContext {
   channel: {
     code: string;
     name: string;
+    theme?: string | null;
     logo?: string | null;
     favicon?: string | null;
     base_currency_code?: string;

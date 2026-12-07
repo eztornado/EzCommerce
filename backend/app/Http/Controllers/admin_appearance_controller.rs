@@ -17,19 +17,36 @@ use crate::support::response::{message, resource, validation_error};
 pub struct AdminAppearanceController;
 
 impl AdminAppearanceController {
-    /// `GET /api/admin/appearance/sections/list/{locale}` - todas las
-    /// secciones del canal con sus opciones traducidas.
-    pub async fn sections(admin: auth::Admin, Path(locale): Path<String>) -> Response {
+    /// `GET /api/admin/appearance/sections/list/{locale}[?theme=code]` - las
+    /// secciones del canal con sus opciones traducidas, filtradas por tema
+    /// cuando se indica (`theme_sections.theme_code`, #48).
+    pub async fn sections(
+        admin: auth::Admin,
+        Path(locale): Path<String>,
+        Query(query): Query<HashMap<String, String>>,
+    ) -> Response {
         let _ = admin;
-        let rows = db::select(
-            "SELECT `ts`.`id`, `ts`.`type`, `ts`.`name`, `ts`.`sort_order`, `ts`.`status`, `tst`.`options` \
+        let theme = query
+            .get("theme")
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let sql = if theme.is_some() {
+            "SELECT `ts`.`id`, `ts`.`type`, `ts`.`name`, `ts`.`sort_order`, `ts`.`status`, `ts`.`theme_code`, `tst`.`options` \
              FROM `theme_sections` `ts` \
              LEFT JOIN `theme_section_translations` `tst` ON `tst`.`theme_section_id` = `ts`.`id` AND `tst`.`locale` = ? \
-             ORDER BY `ts`.`sort_order`",
-            &[Value::String(locale)],
-        )
-        .await
-        .unwrap_or_default();
+             WHERE `ts`.`theme_code` = ? ORDER BY `ts`.`sort_order`"
+        } else {
+            "SELECT `ts`.`id`, `ts`.`type`, `ts`.`name`, `ts`.`sort_order`, `ts`.`status`, `ts`.`theme_code`, `tst`.`options` \
+             FROM `theme_sections` `ts` \
+             LEFT JOIN `theme_section_translations` `tst` ON `tst`.`theme_section_id` = `ts`.`id` AND `tst`.`locale` = ? \
+             ORDER BY `ts`.`sort_order`"
+        };
+        let mut params: Vec<Value> = vec![Value::String(locale)];
+        if let Some(code) = theme {
+            params.push(Value::String(code.to_string()));
+        }
+        let rows = db::select(sql, &params).await.unwrap_or_default();
         let sections: Vec<Value> = rows
             .into_iter()
             .map(|mut row| {
@@ -45,7 +62,7 @@ impl AdminAppearanceController {
     }
 
     /// `POST /api/admin/appearance/sections/store` -
-    /// `{type, name, sort, status, locale, options: {...}}`.
+    /// `{type, name, sort, status, locale, theme_code?, options: {...}}`.
     pub async fn store(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
         let Some(kind) = body["type"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
@@ -68,6 +85,11 @@ impl AdminAppearanceController {
         )
         .await
         .unwrap_or(1);
+        let theme_code = body["theme_code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("default");
 
         let section_id = match db::insert(
             "theme_sections",
@@ -77,7 +99,7 @@ impl AdminAppearanceController {
                 "sort_order": body["sort"].as_i64().unwrap_or(next_sort),
                 "status": body["status"].as_i64().unwrap_or(1),
                 "channel_id": 1,
-                "theme_code": "default",
+                "theme_code": theme_code,
                 "created_at": db::now_db(),
                 "updated_at": db::now_db(),
             })

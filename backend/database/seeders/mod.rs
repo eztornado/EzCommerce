@@ -104,6 +104,7 @@ pub async fn run() -> Result<(), AppError> {
     if config["seed_demo_data"].as_bool().unwrap_or(true) {
         seed_demo_catalog().await?;
         seed_demo_home().await?;
+        seed_demo_theme_home().await?;
         seed_demo_media().await?;
         seed_demo_attributes().await?;
         seed_demo_cart_rules().await?;
@@ -1089,6 +1090,46 @@ async fn seed_demo_home() -> Result<(), AppError> {
     .await
     .map_err(internal)?;
 
+    Ok(())
+}
+
+/// Home del tema demo (#48): una sección estática con theme_code 'demo' para
+/// que el tema de ejemplo tenga contenido propio al activarlo por canal.
+async fn seed_demo_theme_home() -> Result<(), AppError> {
+    let pool = pool()?;
+    let existing: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM `theme_sections` WHERE `theme_code` = 'demo'",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(internal)?;
+    if existing > 0 {
+        return Ok(());
+    }
+    let stamp = now();
+    let _ = sqlx::query(
+        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('static_content', 'Demo banner', 1, 1, 1, 'demo', ?, ?)",
+    )
+    .bind(&stamp)
+    .bind(&stamp)
+    .execute(pool)
+    .await
+    .map_err(internal)?;
+    let section_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `theme_sections`")
+        .fetch_one(pool)
+        .await
+        .map_err(internal)?;
+    let _ = sqlx::query(
+        "INSERT INTO `theme_section_translations` (`theme_section_id`, `locale`, `options`) VALUES (?, 'en', ?)",
+    )
+    .bind(section_id)
+    .bind(
+        json!({"title": "Demo theme works", "subtitle": "Sections per theme", "button": {"title": "Shop now", "link": "/products"}})
+            .to_string(),
+    )
+    .execute(pool)
+    .await
+    .map_err(internal)?;
     Ok(())
 }
 

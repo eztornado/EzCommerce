@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import ResourcePage from '../../components/admin/ResourcePage';
+import { AVAILABLE_THEMES } from '../../themes';
 
 function useLookups() {
   const [locales, setLocales] = useState<any[]>([]);
@@ -130,10 +131,12 @@ export function ChannelsPage() {
         { name: 'hostname', label: 'Hostname', placeholder: 'shop.example.com' },
         { name: 'timezone', label: 'Timezone', placeholder: 'UTC' },
         {
+          // Tema del storefront (#48): el registro de src/themes es la fuente
+          // de los temas instalados; el canal lo aplica vía channels.theme.
           name: 'theme',
           label: 'Theme',
           type: 'select',
-          options: [{ label: 'Default', value: 'default' }],
+          options: AVAILABLE_THEMES.map((theme) => ({ label: theme.name, value: theme.code })),
           defaultValue: 'default',
         },
         {

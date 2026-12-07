@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import ErrorBoundary from '../ErrorBoundary';
-import RouteSkeleton from '../RouteSkeleton';
+import ErrorBoundary from '../../components/ErrorBoundary';
+import RouteSkeleton from '../../components/RouteSkeleton';
 import {
   IconChevronDown,
   IconHeart,

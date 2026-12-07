@@ -3,12 +3,13 @@ import { useParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { shopQuery } from '../../store';
 import { useShopReload } from '../../lib/hooks';
-import ProductListing from '../../components/shop/ProductListing';
+import { useThemeComponents } from '../../themes';
 import type { Category } from '../../types';
 
 export default function CategoryPage() {
   const { id } = useParams();
   const reload = useShopReload();
+  const { ProductListing } = useThemeComponents();
   const [category, setCategory] = useState<Category | null>(null);
 
   useEffect(() => {

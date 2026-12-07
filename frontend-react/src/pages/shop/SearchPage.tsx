@@ -1,9 +1,10 @@
 import { useSearchParams } from 'react-router-dom';
-import ProductListing from '../../components/shop/ProductListing';
+import { useThemeComponents } from '../../themes';
 import { t } from '../../i18n';
 
 export default function SearchPage() {
   const [params] = useSearchParams();
+  const { ProductListing } = useThemeComponents();
   const query = params.get('q') ?? '';
   return (
     <ProductListing

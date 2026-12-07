@@ -7,8 +7,8 @@ import { mediaUrl } from '../../lib/format';
 import { fallbackImage } from '../../lib/cart';
 import { useShopReload } from '../../lib/hooks';
 import { t } from '../../i18n';
-import ProductCard from './ProductCard';
-import ProductImage from './ProductImage';
+import { useThemeComponents } from '../context';
+import ProductImage from './product-image';
 import type { Category, ProductCard as ProductCardModel } from '../../types';
 
 export function SectionHead({ title, href, linkLabel = 'View all' }: { title: string; href?: string; linkLabel?: string }) {
@@ -99,6 +99,9 @@ export function PromoSkeleton() {
 
 export function ProductCarousel({ title, params, href }: { title: string; params?: Record<string, string | number>; href?: string }) {
   const reload = useShopReload();
+  // Slot por contexto: el carrusel por defecto renderiza la tarjeta del tema
+  // activo (#48).
+  const { ProductCard } = useThemeComponents();
   const [products, setProducts] = useState<ProductCardModel[]>([]);
   const [loading, setLoading] = useState(true);
   const { ref, scroll } = useTrackScroll();
