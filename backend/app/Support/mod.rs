@@ -15,3 +15,4 @@ pub mod response;
 pub mod sales;
 pub mod slug;
 pub mod stripe;
+pub mod themes;

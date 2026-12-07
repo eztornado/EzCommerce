@@ -1107,18 +1107,25 @@ async fn seed_demo_theme_home() -> Result<(), AppError> {
         return Ok(());
     }
     let stamp = now();
-    let _ = sqlx::query(
-        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('static_content', 'Demo banner', 1, 1, 1, 'demo', ?, ?)",
+    // db::insert devuelve el id real del INSERT (last_insert_id robusto por
+    // dialecto, ver Support/db.rs): MAX(id) posterior asociaría la traducción
+    // a la fila equivocada si otra sección se inserta entre ambas (#48, review
+    // PR #49).
+    let section_id: i64 = crate::support::db::insert(
+        "theme_sections",
+        &json!({
+            "type": "static_content",
+            "name": "Demo banner",
+            "sort_order": 1,
+            "status": 1,
+            "channel_id": 1,
+            "theme_code": "demo",
+            "created_at": stamp,
+            "updated_at": stamp,
+        }),
     )
-    .bind(&stamp)
-    .bind(&stamp)
-    .execute(pool)
     .await
     .map_err(internal)?;
-    let section_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `theme_sections`")
-        .fetch_one(pool)
-        .await
-        .map_err(internal)?;
     let _ = sqlx::query(
         "INSERT INTO `theme_section_translations` (`theme_section_id`, `locale`, `options`) VALUES (?, 'en', ?)",
     )

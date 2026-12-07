@@ -13,6 +13,7 @@ use larust_support::serde_json::{json, Value};
 use crate::support::auth;
 use crate::support::db;
 use crate::support::response::{message, resource, validation_error};
+use crate::support::themes;
 
 pub struct AdminAppearanceController;
 
@@ -26,6 +27,9 @@ impl AdminAppearanceController {
         Query(query): Query<HashMap<String, String>>,
     ) -> Response {
         let _ = admin;
+        // El filtro de listado NO se valida contra los temas instalados (a
+        // diferencia de `store`): así el admin puede listar y limpiar
+        // secciones de temas que hayan dejado de estar registrados.
         let theme = query
             .get("theme")
             .map(String::as_str)
@@ -90,6 +94,15 @@ impl AdminAppearanceController {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .unwrap_or("default");
+        // Validado contra los temas instalados: un theme_code arbitrario
+        // crearía una sección huérfana que ni el selector del panel ni
+        // /api/core/home mostrarían nunca (#48, review PR #49).
+        if !themes::AVAILABLE_THEMES.contains(&theme_code) {
+            return validation_error(vec![(
+                "theme_code".into(),
+                "The selected theme code is invalid.".into(),
+            )]);
+        }
 
         let section_id = match db::insert(
             "theme_sections",

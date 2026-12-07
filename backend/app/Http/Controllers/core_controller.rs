@@ -71,21 +71,18 @@ impl CoreController {
     /// its active theme (home page composition), mirroring
     /// `SectionRepository::findAllOfType`. Cada tema tiene su propia
     /// composición (#48): `theme_sections.theme_code` = tema del canal
-    /// (`channels.theme`, fallback 'default').
+    /// normalizado (vacío/desconocido → 'default', igual que el frontend).
     pub async fn home(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let _ = &headers;
         let locale = query.get("locale").cloned().unwrap_or_else(|| "en".to_string());
         // Igual que el resto del controlador público, el home resuelve el
         // canal 1 (pendiente de generalizar por Host como /core/context).
-        let theme_code: String = db::select_one(
-            "SELECT COALESCE(NULLIF(`theme`, ''), 'default') AS `theme` FROM `channels` WHERE `id` = 1",
-            &[],
-        )
-        .await
-        .ok()
-        .flatten()
-        .and_then(|row| row.get("theme").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_else(|| "default".to_string());
+        let raw_theme = db::select_one("SELECT `theme` FROM `channels` WHERE `id` = 1", &[])
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.get("theme").and_then(Value::as_str).map(str::to_string));
+        let theme_code = crate::support::themes::resolve_theme_code(raw_theme.as_deref()).to_string();
         let rows = db::select(
             "SELECT `ts`.`id`, `ts`.`type`, `ts`.`name`, `ts`.`sort_order`, `tst`.`options` \
              FROM `theme_sections` `ts` \

@@ -41,7 +41,8 @@ export default function ShopThemeRoot() {
     }
     // Tema lazy (p. ej. demo): se carga su chunk y se aplica al terminar. Si
     // falla (chunk roto, tema con error), se cae al default para no dejar la
-    // tienda en blanco.
+    // tienda en blanco; el catch final garantiza que la tienda nunca se
+    // quede en RouteSkeleton aunque también falle el fallback.
     setLoadingCode(code);
     let alive = true;
     loadTheme(code)
@@ -52,6 +53,12 @@ export default function ShopThemeRoot() {
       .then((loaded) => {
         if (!alive) return;
         setDefinition(loaded);
+        setLoadingCode(null);
+      })
+      .catch((error) => {
+        console.error(`[themes] No se pudo cargar el tema "${code}" ni el default:`, error);
+        if (!alive) return;
+        setDefinition(resolveSync('default'));
         setLoadingCode(null);
       });
     return () => {
