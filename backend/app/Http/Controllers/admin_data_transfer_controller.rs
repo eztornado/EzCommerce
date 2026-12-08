@@ -17,6 +17,21 @@ use crate::support::response::{csv_response, resource, validation_error};
 
 pub struct AdminDataTransferController;
 
+/// Primera columna esperada duplicada en la cabecera, si la hay (`position`
+/// solo mapea la primera aparición y el resto de celdas se perderían).
+fn duplicated_column(header: &[String]) -> Option<String> {
+    ["sku", "name", "price", "quantity", "status"]
+        .iter()
+        .find(|column| {
+            header
+                .iter()
+                .filter(|entry| entry.as_str() == **column)
+                .count()
+                > 1
+        })
+        .map(|column| column.to_string())
+}
+
 /// Mapea una fila CSV del formato de productos a los campos del import.
 /// `name` llega sin recortar (el trim rompería el roundtrip con espacios
 /// significativos del export), pero una celda en blanco devuelve `None`
@@ -114,6 +129,15 @@ impl AdminDataTransferController {
                 .iter()
                 .map(|cell| cell.trim().to_lowercase())
                 .collect();
+            // Una columna esperada repetida (dos `name`, habitual al editar
+            // la cabecera en un editor de hojas) mapearía la misma posición y
+            // descartaría la segunda celda en silencio: se rechaza el CSV.
+            if let Some(column) = duplicated_column(&header) {
+                return validation_error(vec![(
+                    "csv".into(),
+                    format!("The CSV header contains the duplicated column \"{column}\"."),
+                )]);
+            }
             let index = |column: &str| header.iter().position(|entry| entry == column);
             let (sku_i, name_i, price_i, qty_i, status_i) = (
                 index("sku"), index("name"), index("price"), index("quantity"), index("status"),
@@ -322,5 +346,35 @@ mod tests {
         // Con contenido, el valor va sin recortar (roundtrip con el export).
         assert_eq!(row["name"], " Taza con espacios ");
         assert_eq!(row["quantity"], 0);
+    }
+}
+
+#[cfg(test)]
+mod duplicated_column_tests {
+    use super::*;
+
+    #[test]
+    fn detects_duplicated_expected_column() {
+        let header = vec![
+            "sku".to_string(),
+            "name".to_string(),
+            "name".to_string(),
+            "price".to_string(),
+            "quantity".to_string(),
+            "status".to_string(),
+        ];
+        assert_eq!(duplicated_column(&header), Some("name".to_string()));
+    }
+
+    #[test]
+    fn accepts_header_without_duplicates() {
+        let header = vec![
+            "sku".to_string(),
+            "name".to_string(),
+            "price".to_string(),
+            "quantity".to_string(),
+            "status".to_string(),
+        ];
+        assert_eq!(duplicated_column(&header), None);
     }
 }
