@@ -43,8 +43,12 @@ async fn listing(
     ];
     let mut binds: Vec<Value> = Vec::new();
 
-    // Contenido del idioma pedido (refresh_flat crea fila por locale).
-    let locale_filter = locale_code.unwrap_or("en").to_string();
+    // Contenido del idioma pedido (refresh_flat crea fila por locale). Sin
+    // parámetro explícito manda el locale por defecto del canal.
+    let locale_filter = match locale_code {
+        Some(code) => code.to_string(),
+        None => core::default_locale_code().await,
+    };
     where_clauses.push("`pf`.`locale` = ?".to_string());
     binds.push(Value::String(locale_filter.clone()));
 

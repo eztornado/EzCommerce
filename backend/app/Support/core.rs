@@ -327,6 +327,70 @@ pub async fn base_currency_code() -> Option<String> {
     .and_then(|row| row["code"].as_str().map(str::to_string))
 }
 
+/// Caché del locale por defecto (por proceso). Se invalida desde settings
+/// al escribir `channels.default_locale_id` — el canal se reconfigura en
+/// caliente por API, no con redeploy.
+static DEFAULT_LOCALE: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Código del locale por defecto del canal principal: lecturas de fallback
+/// (carrito/admin), defaults de escritura sin cabeceras de petición y el
+/// join del grid de productos. Cacheado por proceso (ver
+/// [`invalidate_default_locale_cache`]) y limitado al charset seguro
+/// `[A-Za-z0-9_-]`: el valor acaba interpolado en SQL de grids, y los
+/// códigos de locale se validan a este mismo charset al crearlos.
+/// «en» solo cuando no hay canal/locale configurado.
+pub async fn default_locale_code() -> String {
+    if let Ok(cached) = DEFAULT_LOCALE.read() {
+        if let Some(locale) = cached.as_ref() {
+            return locale.clone();
+        }
+    }
+    let resolved = db::select_one(
+        "SELECT `l`.`code` FROM `channels` `ch` \
+         LEFT JOIN `locales` `l` ON `l`.`id` = `ch`.`default_locale_id` \
+         ORDER BY `ch`.`id` LIMIT 1",
+        &[],
+    )
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| row["code"].as_str().map(str::to_string))
+    .filter(|code| {
+        if is_safe_locale_code(code) {
+            true
+        } else {
+            // Códigos legacy anteriores a la validación de settings: sin
+            // este log, el admin escribiría bajo «en» sin aviso.
+            eprintln!(
+                "default_locale_code: channel locale {code:?} is not SQL-safe; falling back to en"
+            );
+            false
+        }
+    })
+    .unwrap_or_else(|| "en".to_string());
+    if let Ok(mut cache) = DEFAULT_LOCALE.write() {
+        *cache = Some(resolved.clone());
+    }
+    resolved
+}
+
+/// Invalida la caché del locale por defecto. Debe llamarse tras escribir
+/// `channels.default_locale_id` (store/update de channels en settings).
+pub fn invalidate_default_locale_cache() {
+    if let Ok(mut cache) = DEFAULT_LOCALE.write() {
+        *cache = None;
+    }
+}
+
+/// Charset seguro para un código de locale (interpolable en SQL y URLs).
+pub fn is_safe_locale_code(code: &str) -> bool {
+    !code.is_empty()
+        && code.len() <= 15
+        && code
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+}
+
 /// Currency row by code (para la conversión de presentación del shop).
 pub async fn resolve_currency_by_code(code: &str) -> Option<RowMap> {
     db::select_one(

@@ -266,11 +266,17 @@ pub async fn create_category(body: &Value) -> ApiResult<i64> {
     )
     .await?;
 
+    // Sin locale explícito, la traducción vive bajo el locale por defecto
+    // del canal (no bajo «en» fijo).
+    let locale = match body["locale"].as_str() {
+        Some(locale) => locale.to_string(),
+        None => super::core::default_locale_code().await,
+    };
     db::insert(
         "category_translations",
         &json!({
             "category_id": category_id,
-            "locale": body["locale"].as_str().unwrap_or("en"),
+            "locale": locale,
             "name": name,
             "slug": slug,
             "url_path": slug,
@@ -365,7 +371,10 @@ fn validate_cms(body: &Value) -> ApiResult<()> {
 }
 
 async fn save_cms_translation(page_id: i64, body: &Value) -> ApiResult<()> {
-    let locale = body["locale"].as_str().unwrap_or("en").to_string();
+    let locale = match body["locale"].as_str() {
+        Some(locale) => locale.to_string(),
+        None => super::core::default_locale_code().await,
+    };
     let translation = json!({
         "cms_page_id": page_id,
         "locale": locale,
