@@ -1,6 +1,8 @@
 //! Data transfer: import/export CSV de productos. El export reutiliza el
 //! CSV del datagrid; el import valida y crea productos + inventario por
 //! chunks, reportando filas inválidas (mirrors `Webkul\DataTransfer`).
+//! Ambos sentidos usan el parser/escapador RFC 4180 compartido
+//! (`Support::csv`), de modo que el roundtrip export → import es fiel.
 
 use larust_support::axum::http::StatusCode;
 use larust_support::axum::response::IntoResponse;
@@ -9,37 +11,11 @@ use larust_support::axum::Json;
 use larust_support::serde_json::{json, Value};
 
 use crate::support::auth;
+use crate::support::csv;
 use crate::support::db;
 use crate::support::response::{csv_response, resource, validation_error};
 
 pub struct AdminDataTransferController;
-
-/// Parsea un CSV simple con cabecera (sin comillas anidadas; los campos del
-/// formato de productos no las requieren).
-fn parse_csv(text: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    let header: Vec<String> = lines
-        .next()?
-        .split(',')
-        .map(|cell| cell.trim().to_lowercase())
-        .collect();
-    let rows = lines
-        .map(|line| {
-            line.split(',')
-                .map(|cell| cell.trim().to_string())
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    Some((header, rows))
-}
-
-fn csv_escape(value: &str) -> String {
-    if value.contains(',') || value.contains('"') || value.contains('\n') {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
-}
 
 impl AdminDataTransferController {
     /// `POST /api/admin/data-transfer/products/export` - CSV de productos
@@ -62,13 +38,13 @@ impl AdminDataTransferController {
         for row in rows {
             csv.push_str(&format!(
                 "{},{},{},{},{},{},{}\n",
-                csv_escape(row["sku"].as_str().unwrap_or_default()),
-                csv_escape(row["name"].as_str().unwrap_or_default()),
-                csv_escape(row["type"].as_str().unwrap_or_default()),
+                csv::escape(row["sku"].as_str().unwrap_or_default()),
+                csv::escape(row["name"].as_str().unwrap_or_default()),
+                csv::escape(row["type"].as_str().unwrap_or_default()),
                 row["price"].as_f64().unwrap_or(0.0),
                 row["quantity"].as_i64().unwrap_or(0),
                 row["status"].as_i64().unwrap_or(0),
-                csv_escape(row["url_key"].as_str().unwrap_or_default()),
+                csv::escape(row["url_key"].as_str().unwrap_or_default()),
             ));
         }
 
@@ -93,23 +69,35 @@ impl AdminDataTransferController {
         let _ = admin;
         let now = db::now_db();
 
-        let rows: Vec<Value> = if let Some(csv) = body["csv"].as_str() {
-            let Some((header, lines)) = parse_csv(csv) else {
+        let rows: Vec<Value> = if let Some(csv_text) = body["csv"].as_str() {
+            // RFC 4180: campos entrecomillados con separadores/saltos dentro
+            // y comillas escapadas; BOM de la cabecera eliminado.
+            let records = csv::parse_delimited(csv_text, ',');
+            let Some(header_record) = records.first() else {
                 return validation_error(vec![("csv".into(), "The CSV is empty or malformed.".into())]);
             };
+            let header: Vec<String> = header_record
+                .iter()
+                .map(|cell| cell.trim().to_lowercase())
+                .collect();
             let index = |column: &str| header.iter().position(|entry| entry == column);
             let (sku_i, name_i, price_i, qty_i, status_i) = (
                 index("sku"), index("name"), index("price"), index("quantity"), index("status"),
             );
-            lines
-                .into_iter()
+            records
+                .iter()
+                .skip(1)
                 .map(|cells| {
+                    let cell = |i: Option<usize>| -> Option<String> {
+                        i.and_then(|i| cells.get(i))
+                            .map(|value| value.trim().to_string())
+                    };
                     json!({
-                        "sku": sku_i.and_then(|i| cells.get(i)).cloned(),
-                        "name": name_i.and_then(|i| cells.get(i)).cloned(),
-                        "price": price_i.and_then(|i| cells.get(i)).and_then(|cell| cell.parse::<f64>().ok()),
-                        "quantity": qty_i.and_then(|i| cells.get(i)).and_then(|cell| cell.parse::<i64>().ok()),
-                        "status": status_i.and_then(|i| cells.get(i)).and_then(|cell| cell.parse::<i64>().ok()),
+                        "sku": cell(sku_i),
+                        "name": cell(name_i),
+                        "price": cell(price_i).and_then(|value| value.parse::<f64>().ok()),
+                        "quantity": cell(qty_i).and_then(|value| value.parse::<i64>().ok()),
+                        "status": cell(status_i).and_then(|value| value.parse::<i64>().ok()),
                     })
                 })
                 .collect()
@@ -236,9 +224,9 @@ impl AdminDataTransferController {
             csv.push_str(&format!(
                 "{},{},{},{},{},{}\n",
                 row["id"].as_i64().unwrap_or(0),
-                row["first_name"].as_str().unwrap_or_default().replace(',', " "),
-                row["last_name"].as_str().unwrap_or_default().replace(',', " "),
-                row["email"].as_str().unwrap_or_default(),
+                csv::escape(row["first_name"].as_str().unwrap_or_default()),
+                csv::escape(row["last_name"].as_str().unwrap_or_default()),
+                csv::escape(row["email"].as_str().unwrap_or_default()),
                 row["status"].as_i64().unwrap_or(0),
                 row["customer_group_id"].as_i64().unwrap_or(0),
             ));
@@ -261,13 +249,13 @@ impl AdminDataTransferController {
         for row in &rows {
             csv.push_str(&format!(
                 "{},{},{},{:.2},{:.2},{:.2},{}\n",
-                row["increment_id"].as_str().unwrap_or_default(),
-                row["status"].as_str().unwrap_or_default(),
-                row["customer_email"].as_str().unwrap_or_default().replace(',', " "),
+                csv::escape(row["increment_id"].as_str().unwrap_or_default()),
+                csv::escape(row["status"].as_str().unwrap_or_default()),
+                csv::escape(row["customer_email"].as_str().unwrap_or_default()),
                 row["base_grand_total"].as_f64().unwrap_or(0.0),
                 row["base_tax_amount"].as_f64().unwrap_or(0.0),
                 row["base_shipping_amount"].as_f64().unwrap_or(0.0),
-                row["created_at"].as_str().unwrap_or_default(),
+                csv::escape(row["created_at"].as_str().unwrap_or_default()),
             ));
         }
         csv_response(&csv, "orders.csv")
