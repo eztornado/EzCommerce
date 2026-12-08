@@ -234,6 +234,9 @@ impl AdminSettingController {
         let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
             return validation_error(vec![("code".into(), "The code field is required.".into())]);
         };
+        if !valid_locale_code(code) {
+            return validation_error(vec![("code".into(), "The code may only contain letters, numbers, dashes and underscores.".into())]);
+        }
         if locale_code_taken(code, 0).await {
             return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
         }
@@ -355,6 +358,9 @@ impl AdminSettingController {
         let _ = admin;
         let mut row = Map::new();
         if let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            if !valid_locale_code(code) {
+                return validation_error(vec![("code".into(), "The code may only contain letters, numbers, dashes and underscores.".into())]);
+            }
             if locale_code_taken(code, id).await {
                 return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
             }
@@ -989,9 +995,32 @@ async fn locale_code_taken(code: &str, except_id: i64) -> bool {
     > 0
 }
 
-/// Upsert de la translation del canal en el locale por defecto.
+/// Los códigos de locale acaban interpolados en SQL de grids y en URLs:
+/// solo `[A-Za-z0-9_-]`, 1-15 caracteres.
+fn valid_locale_code(code: &str) -> bool {
+    !code.is_empty()
+        && code.len() <= 15
+        && code
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+}
+
+/// Upsert de la translation del canal en el locale por defecto de ESE canal
+/// (los canales pueden tener defaults distintos; el global equivocaría la
+/// fila al editar cualquier canal que no sea el primero).
 async fn upsert_channel_name(channel_id: i64, name: &str) {
-    let default_locale = crate::support::core::default_locale_code().await;
+    let default_locale = db::select_one(
+        "SELECT `l`.`code` FROM `channels` `ch` \
+         LEFT JOIN `locales` `l` ON `l`.`id` = `ch`.`default_locale_id` \
+         WHERE `ch`.`id` = ? LIMIT 1",
+        &[Value::from(channel_id)],
+    )
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| row["code"].as_str().map(str::to_string))
+    .filter(|code| !code.is_empty())
+    .unwrap_or_else(|| "en".to_string());
     let existing = db::select_one(
         "SELECT `id` FROM `channel_translations` WHERE `channel_id` = ? AND `locale` = ? LIMIT 1",
         &[Value::from(channel_id), Value::String(default_locale.clone())],

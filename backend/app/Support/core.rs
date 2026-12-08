@@ -328,21 +328,40 @@ pub async fn base_currency_code() -> Option<String> {
 }
 
 /// Código del locale por defecto del canal principal: lecturas de fallback
-/// (carrito/admin) y defaults de escritura sin cabeceras de petición.
+/// (carrito/admin), defaults de escritura sin cabeceras de petición y el
+/// join del grid de productos. Cacheado por proceso (cambia solo al
+/// reconfigurar el canal, que implica redeploy) y limitado al charset
+/// seguro `[A-Za-z0-9_-]`: el valor acaba interpolado en SQL de grids,
+/// y los códigos de locale se validan a este mismo charset al crearlos.
 /// «en» solo cuando no hay canal/locale configurado.
 pub async fn default_locale_code() -> String {
-    db::select_one(
-        "SELECT `l`.`code` FROM `channels` `ch` \
-         LEFT JOIN `locales` `l` ON `l`.`id` = `ch`.`default_locale_id` \
-         ORDER BY `ch`.`id` LIMIT 1",
-        &[],
-    )
-    .await
-    .ok()
-    .flatten()
-    .and_then(|row| row["code"].as_str().map(str::to_string))
-    .filter(|code| !code.is_empty())
-    .unwrap_or_else(|| "en".to_string())
+    static DEFAULT_LOCALE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+    DEFAULT_LOCALE
+        .get_or_init(|| async {
+            db::select_one(
+                "SELECT `l`.`code` FROM `channels` `ch` \
+                 LEFT JOIN `locales` `l` ON `l`.`id` = `ch`.`default_locale_id` \
+                 ORDER BY `ch`.`id` LIMIT 1",
+                &[],
+            )
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row["code"].as_str().map(str::to_string))
+            .filter(|code| is_safe_locale_code(code))
+            .unwrap_or_else(|| "en".to_string())
+        })
+        .await
+        .clone()
+}
+
+/// Charset seguro para un código de locale (interpolable en SQL y URLs).
+pub fn is_safe_locale_code(code: &str) -> bool {
+    !code.is_empty()
+        && code.len() <= 15
+        && code
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
 }
 
 /// Currency row by code (para la conversión de presentación del shop).

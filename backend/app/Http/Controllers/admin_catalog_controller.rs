@@ -747,7 +747,12 @@ impl AdminCatalogController {
         Json(body): Json<Value>,
     ) -> Response {
         let _ = admin;
-        let locale = query.get("locale").cloned().unwrap_or_else(|| "en".to_string());
+        // Sin `?locale=` se edita la traducción del locale por defecto del
+        // canal (la misma que crea create_category sin locale explícito).
+        let locale = match query.get("locale") {
+            Some(locale) => locale.clone(),
+            None => crate::support::core::default_locale_code().await,
+        };
         match crate::support::admin_crud::update_category(id, &locale, &body).await {
             Ok(_) => resource(
                 json!({"id": id}),
