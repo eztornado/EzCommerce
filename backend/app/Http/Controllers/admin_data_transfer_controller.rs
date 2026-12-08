@@ -1,6 +1,8 @@
 //! Data transfer: import/export CSV de productos. El export reutiliza el
 //! CSV del datagrid; el import valida y crea productos + inventario por
 //! chunks, reportando filas inválidas (mirrors `Webkul\DataTransfer`).
+//! Ambos sentidos usan el parser/escapador RFC 4180 compartido
+//! (`Support::csv`), de modo que el roundtrip export → import es fiel.
 
 use larust_support::axum::http::StatusCode;
 use larust_support::axum::response::IntoResponse;
@@ -9,36 +11,59 @@ use larust_support::axum::Json;
 use larust_support::serde_json::{json, Value};
 
 use crate::support::auth;
+use crate::support::csv;
 use crate::support::db;
 use crate::support::response::{csv_response, resource, validation_error};
 
 pub struct AdminDataTransferController;
 
-/// Parsea un CSV simple con cabecera (sin comillas anidadas; los campos del
-/// formato de productos no las requieren).
-fn parse_csv(text: &str) -> Option<(Vec<String>, Vec<Vec<String>>)> {
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    let header: Vec<String> = lines
-        .next()?
-        .split(',')
-        .map(|cell| cell.trim().to_lowercase())
-        .collect();
-    let rows = lines
-        .map(|line| {
-            line.split(',')
-                .map(|cell| cell.trim().to_string())
-                .collect::<Vec<_>>()
+/// Primera columna esperada duplicada en la cabecera, si la hay (`position`
+/// solo mapea la primera aparición y el resto de celdas se perderían).
+fn duplicated_column(header: &[String]) -> Option<String> {
+    ["sku", "name", "price", "quantity", "status"]
+        .iter()
+        .find(|column| {
+            header
+                .iter()
+                .filter(|entry| entry.as_str() == **column)
+                .count()
+                > 1
         })
-        .collect();
-    Some((header, rows))
+        .map(|column| column.to_string())
 }
 
-fn csv_escape(value: &str) -> String {
-    if value.contains(',') || value.contains('"') || value.contains('\n') {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
+/// Mapea una fila CSV del formato de productos a los campos del import.
+/// `name` llega sin recortar (el trim rompería el roundtrip con espacios
+/// significativos del export), pero una celda en blanco devuelve `None`
+/// para que el consumidor caiga al SKU en vez de insertar un nombre vacío.
+/// Los campos técnicos se normalizan antes de parsear números.
+fn map_product_row(
+    cells: &[String],
+    columns: (
+        Option<usize>,
+        Option<usize>,
+        Option<usize>,
+        Option<usize>,
+        Option<usize>,
+    ),
+) -> Value {
+    let (sku_i, name_i, price_i, qty_i, status_i) = columns;
+    let raw = |i: Option<usize>| -> Option<String> {
+        i.and_then(|i| cells.get(i))
+            .map(|value| value.to_string())
+            .filter(|value| !value.trim().is_empty())
+    };
+    let trimmed = |i: Option<usize>| -> Option<String> {
+        i.and_then(|i| cells.get(i))
+            .map(|value| value.trim().to_string())
+    };
+    json!({
+        "sku": trimmed(sku_i),
+        "name": raw(name_i),
+        "price": trimmed(price_i).and_then(|value| value.parse::<f64>().ok()),
+        "quantity": trimmed(qty_i).and_then(|value| value.parse::<i64>().ok()),
+        "status": trimmed(status_i).and_then(|value| value.parse::<i64>().ok()),
+    })
 }
 
 impl AdminDataTransferController {
@@ -62,13 +87,13 @@ impl AdminDataTransferController {
         for row in rows {
             csv.push_str(&format!(
                 "{},{},{},{},{},{},{}\n",
-                csv_escape(row["sku"].as_str().unwrap_or_default()),
-                csv_escape(row["name"].as_str().unwrap_or_default()),
-                csv_escape(row["type"].as_str().unwrap_or_default()),
+                csv::escape(row["sku"].as_str().unwrap_or_default()),
+                csv::escape(row["name"].as_str().unwrap_or_default()),
+                csv::escape(row["type"].as_str().unwrap_or_default()),
                 row["price"].as_f64().unwrap_or(0.0),
                 row["quantity"].as_i64().unwrap_or(0),
                 row["status"].as_i64().unwrap_or(0),
-                csv_escape(row["url_key"].as_str().unwrap_or_default()),
+                csv::escape(row["url_key"].as_str().unwrap_or_default()),
             ));
         }
 
@@ -93,25 +118,34 @@ impl AdminDataTransferController {
         let _ = admin;
         let now = db::now_db();
 
-        let rows: Vec<Value> = if let Some(csv) = body["csv"].as_str() {
-            let Some((header, lines)) = parse_csv(csv) else {
+        let rows: Vec<Value> = if let Some(csv_text) = body["csv"].as_str() {
+            // RFC 4180: campos entrecomillados con separadores/saltos dentro
+            // y comillas escapadas; BOM de la cabecera eliminado.
+            let records = csv::parse_delimited(csv_text, ',');
+            let Some(header_record) = records.first() else {
                 return validation_error(vec![("csv".into(), "The CSV is empty or malformed.".into())]);
             };
+            let header: Vec<String> = header_record
+                .iter()
+                .map(|cell| cell.trim().to_lowercase())
+                .collect();
+            // Una columna esperada repetida (dos `name`, habitual al editar
+            // la cabecera en un editor de hojas) mapearía la misma posición y
+            // descartaría la segunda celda en silencio: se rechaza el CSV.
+            if let Some(column) = duplicated_column(&header) {
+                return validation_error(vec![(
+                    "csv".into(),
+                    format!("The CSV header contains the duplicated column \"{column}\"."),
+                )]);
+            }
             let index = |column: &str| header.iter().position(|entry| entry == column);
             let (sku_i, name_i, price_i, qty_i, status_i) = (
                 index("sku"), index("name"), index("price"), index("quantity"), index("status"),
             );
-            lines
-                .into_iter()
-                .map(|cells| {
-                    json!({
-                        "sku": sku_i.and_then(|i| cells.get(i)).cloned(),
-                        "name": name_i.and_then(|i| cells.get(i)).cloned(),
-                        "price": price_i.and_then(|i| cells.get(i)).and_then(|cell| cell.parse::<f64>().ok()),
-                        "quantity": qty_i.and_then(|i| cells.get(i)).and_then(|cell| cell.parse::<i64>().ok()),
-                        "status": status_i.and_then(|i| cells.get(i)).and_then(|cell| cell.parse::<i64>().ok()),
-                    })
-                })
+            records
+                .iter()
+                .skip(1)
+                .map(|cells| map_product_row(cells, (sku_i, name_i, price_i, qty_i, status_i)))
                 .collect()
         } else {
             body["rows"].as_array().cloned().unwrap_or_default()
@@ -233,12 +267,14 @@ impl AdminDataTransferController {
         .unwrap_or_default();
         let mut csv = String::from("id,first_name,last_name,email,status,group_id\n");
         for row in &rows {
+            // Datos controlados por el cliente al registrarse: se neutralizan
+            // los prefijos de fórmula además del escapado CSV.
             csv.push_str(&format!(
                 "{},{},{},{},{},{}\n",
                 row["id"].as_i64().unwrap_or(0),
-                row["first_name"].as_str().unwrap_or_default().replace(',', " "),
-                row["last_name"].as_str().unwrap_or_default().replace(',', " "),
-                row["email"].as_str().unwrap_or_default(),
+                csv::escape_safe(row["first_name"].as_str().unwrap_or_default()),
+                csv::escape_safe(row["last_name"].as_str().unwrap_or_default()),
+                csv::escape_safe(row["email"].as_str().unwrap_or_default()),
                 row["status"].as_i64().unwrap_or(0),
                 row["customer_group_id"].as_i64().unwrap_or(0),
             ));
@@ -261,15 +297,84 @@ impl AdminDataTransferController {
         for row in &rows {
             csv.push_str(&format!(
                 "{},{},{},{:.2},{:.2},{:.2},{}\n",
-                row["increment_id"].as_str().unwrap_or_default(),
-                row["status"].as_str().unwrap_or_default(),
-                row["customer_email"].as_str().unwrap_or_default().replace(',', " "),
+                csv::escape(row["increment_id"].as_str().unwrap_or_default()),
+                csv::escape(row["status"].as_str().unwrap_or_default()),
+                // Email controlado por el cliente: también anti-fórmula.
+                csv::escape_safe(row["customer_email"].as_str().unwrap_or_default()),
                 row["base_grand_total"].as_f64().unwrap_or(0.0),
                 row["base_tax_amount"].as_f64().unwrap_or(0.0),
                 row["base_shipping_amount"].as_f64().unwrap_or(0.0),
-                row["created_at"].as_str().unwrap_or_default(),
+                csv::escape(row["created_at"].as_str().unwrap_or_default()),
             ));
         }
         csv_response(&csv, "orders.csv")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_blank_name_as_missing_for_sku_fallback() {
+        let cells = vec![
+            "SKU-1".to_string(),
+            "   ".to_string(),
+            "9.90".to_string(),
+            "3".to_string(),
+            "1".to_string(),
+        ];
+        let row = map_product_row(&cells, (Some(0), Some(1), Some(2), Some(3), Some(4)));
+        // name en blanco → null: el consumidor cae al SKU, nunca «nombre vacío».
+        assert!(row["name"].is_null(), "row: {row}");
+        assert_eq!(row["sku"], "SKU-1");
+        assert_eq!(row["price"], 9.90);
+        assert_eq!(row["quantity"], 3);
+        assert_eq!(row["status"], 1);
+    }
+
+    #[test]
+    fn maps_row_preserving_significant_name_spaces() {
+        let cells = vec![
+            "SKU-1".to_string(),
+            " Taza con espacios ".to_string(),
+            "9.90".to_string(),
+            "0".to_string(),
+            "1".to_string(),
+        ];
+        let row = map_product_row(&cells, (Some(0), Some(1), Some(2), Some(3), Some(4)));
+        // Con contenido, el valor va sin recortar (roundtrip con el export).
+        assert_eq!(row["name"], " Taza con espacios ");
+        assert_eq!(row["quantity"], 0);
+    }
+}
+
+#[cfg(test)]
+mod duplicated_column_tests {
+    use super::*;
+
+    #[test]
+    fn detects_duplicated_expected_column() {
+        let header = vec![
+            "sku".to_string(),
+            "name".to_string(),
+            "name".to_string(),
+            "price".to_string(),
+            "quantity".to_string(),
+            "status".to_string(),
+        ];
+        assert_eq!(duplicated_column(&header), Some("name".to_string()));
+    }
+
+    #[test]
+    fn accepts_header_without_duplicates() {
+        let header = vec![
+            "sku".to_string(),
+            "name".to_string(),
+            "price".to_string(),
+            "quantity".to_string(),
+            "status".to_string(),
+        ];
+        assert_eq!(duplicated_column(&header), None);
     }
 }
