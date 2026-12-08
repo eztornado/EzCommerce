@@ -88,16 +88,22 @@ impl AdminDataTransferController {
                 .iter()
                 .skip(1)
                 .map(|cells| {
-                    let cell = |i: Option<usize>| -> Option<String> {
+                    // `name` llega tal cual lo restauró el parser (el trim
+                    // rompería el roundtrip con espacios significativos);
+                    // los campos técnicos sí se normalizan antes de parsear.
+                    let raw = |i: Option<usize>| -> Option<String> {
+                        i.and_then(|i| cells.get(i)).map(|value| value.to_string())
+                    };
+                    let trimmed = |i: Option<usize>| -> Option<String> {
                         i.and_then(|i| cells.get(i))
                             .map(|value| value.trim().to_string())
                     };
                     json!({
-                        "sku": cell(sku_i),
-                        "name": cell(name_i),
-                        "price": cell(price_i).and_then(|value| value.parse::<f64>().ok()),
-                        "quantity": cell(qty_i).and_then(|value| value.parse::<i64>().ok()),
-                        "status": cell(status_i).and_then(|value| value.parse::<i64>().ok()),
+                        "sku": trimmed(sku_i),
+                        "name": raw(name_i),
+                        "price": trimmed(price_i).and_then(|value| value.parse::<f64>().ok()),
+                        "quantity": trimmed(qty_i).and_then(|value| value.parse::<i64>().ok()),
+                        "status": trimmed(status_i).and_then(|value| value.parse::<i64>().ok()),
                     })
                 })
                 .collect()
@@ -221,12 +227,14 @@ impl AdminDataTransferController {
         .unwrap_or_default();
         let mut csv = String::from("id,first_name,last_name,email,status,group_id\n");
         for row in &rows {
+            // Datos controlados por el cliente al registrarse: se neutralizan
+            // los prefijos de fórmula además del escapado CSV.
             csv.push_str(&format!(
                 "{},{},{},{},{},{}\n",
                 row["id"].as_i64().unwrap_or(0),
-                csv::escape(row["first_name"].as_str().unwrap_or_default()),
-                csv::escape(row["last_name"].as_str().unwrap_or_default()),
-                csv::escape(row["email"].as_str().unwrap_or_default()),
+                csv::escape_safe(row["first_name"].as_str().unwrap_or_default()),
+                csv::escape_safe(row["last_name"].as_str().unwrap_or_default()),
+                csv::escape_safe(row["email"].as_str().unwrap_or_default()),
                 row["status"].as_i64().unwrap_or(0),
                 row["customer_group_id"].as_i64().unwrap_or(0),
             ));
@@ -251,7 +259,8 @@ impl AdminDataTransferController {
                 "{},{},{},{:.2},{:.2},{:.2},{}\n",
                 csv::escape(row["increment_id"].as_str().unwrap_or_default()),
                 csv::escape(row["status"].as_str().unwrap_or_default()),
-                csv::escape(row["customer_email"].as_str().unwrap_or_default()),
+                // Email controlado por el cliente: también anti-fórmula.
+                csv::escape_safe(row["customer_email"].as_str().unwrap_or_default()),
                 row["base_grand_total"].as_f64().unwrap_or(0.0),
                 row["base_tax_amount"].as_f64().unwrap_or(0.0),
                 row["base_shipping_amount"].as_f64().unwrap_or(0.0),

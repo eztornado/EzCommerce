@@ -66,6 +66,18 @@ pub fn escape(value: &str) -> String {
     }
 }
 
+/// Escapa un valor de origen controlado por el usuario final (nombres,
+/// emails) neutralizando además los prefijos de fórmula (`=`, `+`, `-`,
+/// `@`, tab, CR): al abrir el CSV en Excel/Sheets, un `=HYPERLINK(...)`
+/// guardado como nombre se ejecutaría como fórmula (inyección CSV).
+pub fn escape_safe(value: &str) -> String {
+    if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        escape(&format!("'{value}"))
+    } else {
+        escape(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +117,28 @@ mod tests {
         let records = parse_delimited(&line, ',');
         assert_eq!(records.len(), 1);
         assert_eq!(records[0], row);
+    }
+
+    #[test]
+    fn parse_preserves_significant_spaces() {
+        let records = parse_delimited("sku,name\nSKU-1, Taza con espacios \n", ',');
+        // Sin coma ni comillas el valor va sin entrecomillar, pero el parser
+        // no recorta: los espacios significativos sobreviven al roundtrip.
+        assert_eq!(records[1][1], " Taza con espacios ");
+    }
+
+    #[test]
+    fn escape_safe_neutralizes_formula_prefixes() {
+        assert_eq!(
+            escape_safe("=HYPERLINK(\"http://evil\",\"x\")"),
+            "'=HYPERLINK(\"http://evil\",\"x\")"
+        );
+        assert_eq!(escape_safe("+34 600 000 000"), "'+34 600 000 000'");
+        assert_eq!(escape_safe("-50% dtto."), "'-50% dtto.'");
+        assert_eq!(escape_safe("@usuario"), "'@usuario'");
+        assert_eq!(escape_safe("Ana"), "Ana");
+        // El resultado sigue siendo una celda CSV válida.
+        let line = format!("1,{},ana@example.com", escape_safe("=1+1"));
+        assert_eq!(parse_delimited(&line, ',')[0][1], "'=1+1'");
     }
 }
