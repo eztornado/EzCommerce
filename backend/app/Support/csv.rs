@@ -134,12 +134,12 @@ mod tests {
             escape_safe("=HYPERLINK(\"http://evil\",\"x\")"),
             "\"'=HYPERLINK(\"\"http://evil\"\",\"\"x\"\")\""
         );
-        assert_eq!(escape_safe("+34 600 000 000"), "'+34 600 000 000'");
-        assert_eq!(escape_safe("-50% dtto."), "'-50% dtto.'");
-        assert_eq!(escape_safe("@usuario"), "'@usuario'");
+        assert_eq!(escape_safe("+34 600 000 000"), "'+34 600 000 000");
+        assert_eq!(escape_safe("-50% dtto."), "'-50% dtto.");
+        assert_eq!(escape_safe("@usuario"), "'@usuario");
         assert_eq!(escape_safe("Ana"), "Ana");
         // El resultado sigue siendo una celda CSV válida.
         let line = format!("1,{},ana@example.com", escape_safe("=1+1"));
-        assert_eq!(parse_delimited(&line, ',')[0][1], "'=1+1'");
+        assert_eq!(parse_delimited(&line, ',')[0][1], "'=1+1");
     }
 }
