@@ -129,9 +129,10 @@ mod tests {
 
     #[test]
     fn escape_safe_neutralizes_formula_prefixes() {
+        // Con comillas y comas dentro, escape() además entrecomilla la celda.
         assert_eq!(
             escape_safe("=HYPERLINK(\"http://evil\",\"x\")"),
-            "'=HYPERLINK(\"http://evil\",\"x\")"
+            "\"'=HYPERLINK(\"\"http://evil\"\",\"\"x\"\")\""
         );
         assert_eq!(escape_safe("+34 600 000 000"), "'+34 600 000 000'");
         assert_eq!(escape_safe("-50% dtto."), "'-50% dtto.'");
