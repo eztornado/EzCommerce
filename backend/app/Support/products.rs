@@ -557,7 +557,11 @@ pub async fn set_attribute_in(product_id: i64, code: &str, value: &Value, locale
         .unwrap_or(0)
         == 1;
     let attribute_locale = if per_locale {
-        Some(locale.unwrap_or("en").to_string())
+        let resolved = match locale {
+            Some(locale) => locale.to_string(),
+            None => core::default_locale_code().await,
+        };
+        Some(resolved)
     } else {
         None
     };
@@ -649,9 +653,14 @@ pub async fn refresh_flat(product_id: i64) {
     let locale_codes: Vec<String> = match core::channel_locales(channel_id).await {
         Ok(locales) if !locales.is_empty() => locales
             .iter()
-            .map(|locale| locale["code"].as_str().unwrap_or("en").to_string())
+            .map(|locale| {
+                locale["code"]
+                    .as_str()
+                    .unwrap_or("en")
+                    .to_string()
+            })
             .collect(),
-        _ => vec!["en".to_string()],
+        _ => vec![core::default_locale_code().await],
     };
 
     for locale_code in &locale_codes {

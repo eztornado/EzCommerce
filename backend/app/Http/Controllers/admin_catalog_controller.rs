@@ -37,7 +37,10 @@ async fn attr_id(code: &str) -> i64 {
 
 
 
-pub fn products_grid() -> datagrid::DataGrid {
+pub async fn products_grid() -> datagrid::DataGrid {
+    // El grid muestra el contenido del locale por defecto del canal, no un
+    // idioma fijo.
+    let default_locale = crate::support::core::default_locale_code().await;
     datagrid::DataGrid {
         table: "products",
         alias: "p",
@@ -58,7 +61,7 @@ pub fn products_grid() -> datagrid::DataGrid {
             ])) },
         ],
         joins: vec![
-            "LEFT JOIN `product_flat` `pf` ON `pf`.`product_id` = `p`.`id` AND `pf`.`locale` = 'en'".into(),
+            format!("LEFT JOIN `product_flat` `pf` ON `pf`.`product_id` = `p`.`id` AND `pf`.`locale` = '{default_locale}'"),
             "LEFT JOIN `product_inventory_indices` `pfi` ON `pfi`.`product_id` = `p`.`id`".into(),
         ],
         where_clauses: vec![("`p`.`parent_id` IS NULL".to_string(), Vec::new())],
@@ -83,7 +86,7 @@ impl AdminCatalogController {
     ) -> Response {
         let _ = admin;
         let request = datagrid::parse_request(&body);
-        let grid = products_grid();
+        let grid = products_grid().await;
         if query.get("format").map(String::as_str) == Some("csv") {
             return match grid.process_csv(&request).await {
                 Ok(csv) => csv_response(&csv, "products.csv"),
@@ -249,11 +252,14 @@ impl AdminCatalogController {
             Ok(Some(product)) => product,
             _ => return message(StatusCode::NOT_FOUND, "Product not found."),
         };
-        // Contenido del idioma pedido (fallback al global/por defecto).
+        // Contenido del idioma pedido (fallback al global/por defecto). Sin
+        // parámetro se lee el locale por defecto del canal (None = lectura
+        // canónica con fallback del carrito).
+        let default_locale = crate::support::core::default_locale_code().await;
         let locale = query
             .get("locale")
             .map(String::as_str)
-            .filter(|code| !code.is_empty() && *code != "en");
+            .filter(|code| !code.is_empty() && *code != default_locale);
         let attributes = cart::attribute_map_in(id, locale).await.unwrap_or_default();
         let categories = db::select(
             "SELECT `category_id` FROM `product_categories` WHERE `product_id` = ?",

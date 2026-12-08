@@ -327,6 +327,24 @@ pub async fn base_currency_code() -> Option<String> {
     .and_then(|row| row["code"].as_str().map(str::to_string))
 }
 
+/// Código del locale por defecto del canal principal: lecturas de fallback
+/// (carrito/admin) y defaults de escritura sin cabeceras de petición.
+/// «en» solo cuando no hay canal/locale configurado.
+pub async fn default_locale_code() -> String {
+    db::select_one(
+        "SELECT `l`.`code` FROM `channels` `ch` \
+         LEFT JOIN `locales` `l` ON `l`.`id` = `ch`.`default_locale_id` \
+         ORDER BY `ch`.`id` LIMIT 1",
+        &[],
+    )
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| row["code"].as_str().map(str::to_string))
+    .filter(|code| !code.is_empty())
+    .unwrap_or_else(|| "en".to_string())
+}
+
 /// Currency row by code (para la conversión de presentación del shop).
 pub async fn resolve_currency_by_code(code: &str) -> Option<RowMap> {
     db::select_one(

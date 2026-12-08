@@ -1211,7 +1211,10 @@ async fn get_cms_page(page_id: i64) -> ApiResult<Value> {
 // ---------------------------------------------------------------------------
 
 async fn list_channels(args: &Value) -> ApiResult<Value> {
-    let locale = args["locale"].as_str().unwrap_or("en").to_string();
+    let locale = match args["locale"].as_str() {
+        Some(locale) => locale.to_string(),
+        None => core::default_locale_code().await,
+    };
     let rows = db::select(
         "SELECT `c`.`id`, `c`.`code`, `c`.`timezone`, `c`.`theme`, `c`.`hostname`, \
                 `c`.`logo`, `c`.`favicon`, `c`.`root_category_id`, `c`.`default_locale_id`, \
@@ -1405,8 +1408,11 @@ async fn update_category(args: &Value) -> ApiResult<Value> {
     if category_id <= 0 {
         return Err(ApiError::bad_request("category_id is required."));
     }
-    let locale = args["locale"].as_str().unwrap_or("en");
-    crate::support::admin_crud::update_category(category_id, locale, args).await?;
+    let locale = match args["locale"].as_str() {
+        Some(locale) => locale.to_string(),
+        None => core::default_locale_code().await,
+    };
+    crate::support::admin_crud::update_category(category_id, &locale, args).await?;
     // Devolver el estado actualizado (issue #44): el agente verifica el
     // resultado sin encadenar una segunda llamada.
     let updated = get_category(category_id).await?;

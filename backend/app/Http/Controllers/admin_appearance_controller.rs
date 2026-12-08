@@ -211,7 +211,10 @@ impl AdminAppearanceController {
 }
 
 async fn save_translation(section_id: i64, body: &Value) {
-    let locale = body["locale"].as_str().unwrap_or("en").to_string();
+    let locale = match body["locale"].as_str() {
+        Some(locale) => locale.to_string(),
+        None => crate::support::core::default_locale_code().await,
+    };
     let existing = db::select_one(
         "SELECT `id` FROM `theme_section_translations` WHERE `theme_section_id` = ? AND `locale` = ? LIMIT 1",
         &[Value::from(section_id), Value::String(locale.clone())],

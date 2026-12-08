@@ -991,9 +991,10 @@ async fn locale_code_taken(code: &str, except_id: i64) -> bool {
 
 /// Upsert de la translation del canal en el locale por defecto.
 async fn upsert_channel_name(channel_id: i64, name: &str) {
+    let default_locale = crate::support::core::default_locale_code().await;
     let existing = db::select_one(
-        "SELECT `id` FROM `channel_translations` WHERE `channel_id` = ? AND `locale` = 'en' LIMIT 1",
-        &[Value::from(channel_id)],
+        "SELECT `id` FROM `channel_translations` WHERE `channel_id` = ? AND `locale` = ? LIMIT 1",
+        &[Value::from(channel_id), Value::String(default_locale.clone())],
     )
     .await
     .ok()
@@ -1012,7 +1013,7 @@ async fn upsert_channel_name(channel_id: i64, name: &str) {
                 "channel_translations",
                 &json!({
                     "channel_id": channel_id,
-                    "locale": "en",
+                    "locale": default_locale,
                     "name": name,
                     "created_at": now(),
                     "updated_at": now(),

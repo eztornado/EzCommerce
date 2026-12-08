@@ -151,13 +151,15 @@ async fn load_attributes_in(product_id: i64, locale: Option<&str>) -> ApiResult<
         }
         None => {
             // Lectura sin locale (carrito/admin): globales con fallback al
-            // locale por defecto (los traducibles viven bajo un locale).
+            // locale por defecto del canal (los traducibles viven bajo un
+            // locale).
+            let default_locale = core::default_locale_code().await;
             let mut rows = db::select(
                 "SELECT `a`.`code`, `a`.`type`, `v`.* FROM `product_attribute_values` `v` \
                  INNER JOIN `attributes` `a` ON `a`.`id` = `v`.`attribute_id` \
                  WHERE `v`.`product_id` = ? AND (`v`.`channel` IS NULL) \
-                   AND (`v`.`locale` IS NULL OR `v`.`locale` = 'en')",
-                &[Value::from(product_id)],
+                   AND (`v`.`locale` IS NULL OR `v`.`locale` = ?)",
+                &[Value::from(product_id), Value::String(default_locale)],
             )
             .await?;
             rows.sort_by_key(|row| !row["locale"].as_str().unwrap_or_default().is_empty());
