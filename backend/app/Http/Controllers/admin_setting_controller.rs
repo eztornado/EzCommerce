@@ -467,6 +467,11 @@ impl AdminSettingController {
             Ok(_) => {}
             Err(error) => return error.into(),
         }
+        // El locale por defecto pudo cambiar en caliente: la caché del core
+        // queda invalidada (las escrituras siguientes ya usan el nuevo).
+        if !body["default_locale_id"].is_null() {
+            crate::support::core::invalidate_default_locale_cache();
+        }
 
         if let Some(name) = body["name"].as_str() {
             upsert_channel_name(id, name).await;
@@ -549,6 +554,9 @@ impl AdminSettingController {
         }
         replace_pivots("channel_locales", "channel_id", "locale_id", channel_id, &locale_values).await;
         replace_pivots("channel_currencies", "channel_id", "currency_id", channel_id, &currencies).await;
+        // Si era el primer canal, su locale por defecto alimenta la caché del
+        // core: invalidada tras la creación.
+        crate::support::core::invalidate_default_locale_cache();
         // Asegurar base currency asociada si solo vino base_currency_id.
         if currencies.is_empty() {
             if let Some(base) = body["base_currency_id"].as_i64() {
