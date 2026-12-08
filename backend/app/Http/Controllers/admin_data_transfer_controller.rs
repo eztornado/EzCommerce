@@ -17,6 +17,40 @@ use crate::support::response::{csv_response, resource, validation_error};
 
 pub struct AdminDataTransferController;
 
+/// Mapea una fila CSV del formato de productos a los campos del import.
+/// `name` llega sin recortar (el trim rompería el roundtrip con espacios
+/// significativos del export), pero una celda en blanco devuelve `None`
+/// para que el consumidor caiga al SKU en vez de insertar un nombre vacío.
+/// Los campos técnicos se normalizan antes de parsear números.
+fn map_product_row(
+    cells: &[String],
+    columns: (
+        Option<usize>,
+        Option<usize>,
+        Option<usize>,
+        Option<usize>,
+        Option<usize>,
+    ),
+) -> Value {
+    let (sku_i, name_i, price_i, qty_i, status_i) = columns;
+    let raw = |i: Option<usize>| -> Option<String> {
+        i.and_then(|i| cells.get(i))
+            .map(|value| value.to_string())
+            .filter(|value| !value.trim().is_empty())
+    };
+    let trimmed = |i: Option<usize>| -> Option<String> {
+        i.and_then(|i| cells.get(i))
+            .map(|value| value.trim().to_string())
+    };
+    json!({
+        "sku": trimmed(sku_i),
+        "name": raw(name_i),
+        "price": trimmed(price_i).and_then(|value| value.parse::<f64>().ok()),
+        "quantity": trimmed(qty_i).and_then(|value| value.parse::<i64>().ok()),
+        "status": trimmed(status_i).and_then(|value| value.parse::<i64>().ok()),
+    })
+}
+
 impl AdminDataTransferController {
     /// `POST /api/admin/data-transfer/products/export` - CSV de productos
     /// visibles: sku,name,price,quantity,status,url_key,type.
@@ -87,25 +121,7 @@ impl AdminDataTransferController {
             records
                 .iter()
                 .skip(1)
-                .map(|cells| {
-                    // `name` llega tal cual lo restauró el parser (el trim
-                    // rompería el roundtrip con espacios significativos);
-                    // los campos técnicos sí se normalizan antes de parsear.
-                    let raw = |i: Option<usize>| -> Option<String> {
-                        i.and_then(|i| cells.get(i)).map(|value| value.to_string())
-                    };
-                    let trimmed = |i: Option<usize>| -> Option<String> {
-                        i.and_then(|i| cells.get(i))
-                            .map(|value| value.trim().to_string())
-                    };
-                    json!({
-                        "sku": trimmed(sku_i),
-                        "name": raw(name_i),
-                        "price": trimmed(price_i).and_then(|value| value.parse::<f64>().ok()),
-                        "quantity": trimmed(qty_i).and_then(|value| value.parse::<i64>().ok()),
-                        "status": trimmed(status_i).and_then(|value| value.parse::<i64>().ok()),
-                    })
-                })
+                .map(|cells| map_product_row(cells, (sku_i, name_i, price_i, qty_i, status_i)))
                 .collect()
         } else {
             body["rows"].as_array().cloned().unwrap_or_default()
@@ -268,5 +284,43 @@ impl AdminDataTransferController {
             ));
         }
         csv_response(&csv, "orders.csv")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_blank_name_as_missing_for_sku_fallback() {
+        let cells = vec![
+            "SKU-1".to_string(),
+            "   ".to_string(),
+            "9.90".to_string(),
+            "3".to_string(),
+            "1".to_string(),
+        ];
+        let row = map_product_row(&cells, (Some(0), Some(1), Some(2), Some(3), Some(4)));
+        // name en blanco → null: el consumidor cae al SKU, nunca «nombre vacío».
+        assert!(row["name"].is_null(), "row: {row}");
+        assert_eq!(row["sku"], "SKU-1");
+        assert_eq!(row["price"], 9.90);
+        assert_eq!(row["quantity"], 3);
+        assert_eq!(row["status"], 1);
+    }
+
+    #[test]
+    fn maps_row_preserving_significant_name_spaces() {
+        let cells = vec![
+            "SKU-1".to_string(),
+            " Taza con espacios ".to_string(),
+            "9.90".to_string(),
+            "0".to_string(),
+            "1".to_string(),
+        ];
+        let row = map_product_row(&cells, (Some(0), Some(1), Some(2), Some(3), Some(4)));
+        // Con contenido, el valor va sin recortar (roundtrip con el export).
+        assert_eq!(row["name"], " Taza con espacios ");
+        assert_eq!(row["quantity"], 0);
     }
 }
