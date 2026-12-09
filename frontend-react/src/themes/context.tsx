@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import { useShop } from '../store';
+import { channelThemeHint, useShop } from '../store';
 import { resolveThemeCode } from './registry';
 import type { ThemeComponents, ThemeDefinition } from './types';
 
@@ -39,8 +39,12 @@ export function useActiveTheme(): ThemeDefinition {
   return useTheme().definition;
 }
 
-/** Código de tema pedido por el canal, normalizado con fallback a «default». */
+/** Código de tema pedido por el canal, normalizado con fallback a «default».
+ *  Antes de que responda /core/context se usa el último tema conocido (#61,
+ *  cacheado en localStorage), para que el primer render no pinte el tema
+ *  default en canales con otro tema. Con contexto cargado manda el contexto
+ *  (theme null = default), y la visita siguiente repuebla la caché. */
 export function useChannelThemeCode(): string {
-  const raw = useShop((state) => state.context?.channel?.theme);
+  const raw = useShop((state) => (state.context ? state.context.channel?.theme : channelThemeHint));
   return resolveThemeCode(raw);
 }
