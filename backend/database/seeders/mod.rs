@@ -480,6 +480,7 @@ async fn seed_channel() -> Result<(), AppError> {
         ],
     )
     .await?;
+    fill_default_channel_gaps().await?;
     insert_ignore(
         "channel_translations",
         &["channel_id", "locale", "name", "description", "created_at", "updated_at"],
@@ -519,6 +520,54 @@ async fn seed_channel() -> Result<(), AppError> {
         &[json!(1), json!(1), json!(stamp), json!(stamp)],
     )
     .await?;
+    Ok(())
+}
+
+/// La migración 0022 crea el channel por defecto en instalaciones nuevas
+/// (`migrate` corre antes que el seed) y `insert_ignore` no toca un registro
+/// ya existente, así que ahí los campos que referencian datos del seed
+/// quedarían NULL (los fallbacks del código resuelven la moneda base a USD en
+/// lugar de la EUR que el seed pretende). Se rellenan solo los huecos, sin
+/// pisar nunca lo que el admin haya configurado en redeploys.
+async fn fill_default_channel_gaps() -> Result<(), AppError> {
+    let pool = pool()?;
+    let row: Option<(Option<i64>, Option<i64>, Option<i64>, Option<String>, Option<String>)> =
+        sqlx::query_as(
+            "SELECT `root_category_id`, `default_locale_id`, `base_currency_id`, \
+             `timezone`, `theme` FROM `channels` WHERE `id` = 1 LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(internal)?;
+    let Some((root_category_id, default_locale_id, base_currency_id, timezone, theme)) = row
+    else {
+        return Ok(());
+    };
+    if root_category_id.is_some()
+        && default_locale_id.is_some()
+        && base_currency_id.is_some()
+        && timezone.is_some()
+        && theme.is_some()
+    {
+        return Ok(());
+    }
+    db::execute(
+        "UPDATE `channels` SET \
+         `timezone` = COALESCE(`timezone`, 'UTC'), \
+         `theme` = COALESCE(`theme`, 'default'), \
+         `root_category_id` = COALESCE(`root_category_id`, 1), \
+         `default_locale_id` = COALESCE(`default_locale_id`, ?), \
+         `base_currency_id` = COALESCE(`base_currency_id`, ?), \
+         `updated_at` = ? \
+         WHERE `id` = 1",
+        &[
+            json!(id_of("locales", "en").await.unwrap_or(1)),
+            json!(id_of("currencies", "EUR").await.unwrap_or(2)),
+            json!(now()),
+        ],
+    )
+    .await
+    .map_err(internal)?;
     Ok(())
 }
 
