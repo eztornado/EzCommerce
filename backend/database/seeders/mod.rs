@@ -480,12 +480,12 @@ async fn seed_channel() -> Result<(), AppError> {
         ],
     )
     .await?;
-    fill_default_channel_gaps().await?;
+    let default_channel_id = fill_default_channel_gaps().await?;
     insert_ignore(
         "channel_translations",
         &["channel_id", "locale", "name", "description", "created_at", "updated_at"],
         &[
-            json!(1),
+            json!(default_channel_id),
             json!("en"),
             json!("EzCommerce"),
             json!("EzCommerce store"),
@@ -499,7 +499,7 @@ async fn seed_channel() -> Result<(), AppError> {
             insert_ignore(
                 "channel_locales",
                 &["channel_id", "locale_id"],
-                &[json!(1), json!(locale_id)],
+                &[json!(default_channel_id), json!(locale_id)],
             )
             .await?;
         }
@@ -509,7 +509,7 @@ async fn seed_channel() -> Result<(), AppError> {
             insert_ignore(
                 "channel_currencies",
                 &["channel_id", "currency_id"],
-                &[json!(1), json!(currency_id)],
+                &[json!(default_channel_id), json!(currency_id)],
             )
             .await?;
         }
@@ -517,7 +517,7 @@ async fn seed_channel() -> Result<(), AppError> {
     insert_ignore(
         "channel_inventory_sources",
         &["channel_id", "inventory_source_id", "created_at", "updated_at"],
-        &[json!(1), json!(1), json!(stamp), json!(stamp)],
+        &[json!(default_channel_id), json!(1), json!(stamp), json!(stamp)],
     )
     .await?;
     Ok(())
@@ -528,8 +528,11 @@ async fn seed_channel() -> Result<(), AppError> {
 /// ya existente, así que ahí los campos que referencian datos del seed
 /// quedarían NULL (los fallbacks del código resuelven la moneda base a USD en
 /// lugar de la EUR que el seed pretende). Se rellenan solo los huecos, sin
-/// pisar nunca lo que el admin haya configurado en redeploys.
-async fn fill_default_channel_gaps() -> Result<(), AppError> {
+/// pisar nunca lo que el admin haya configurado en redeploys. Devuelve el id
+/// del canal default resuelto para que los pivotes que `seed_channel` inserta
+/// después apunten al mismo canal en BDs con AUTOINCREMENT desplazado (si no
+/// existiera fila `default`, se mantiene el canal 1 histórico).
+async fn fill_default_channel_gaps() -> Result<i64, AppError> {
     let pool = pool()?;
     // El canal se resuelve por `code = 'default'` (la 0022 vincula el locale
     // al mismo canal): en BDs con el AUTOINCREMENT desplazado el default no
@@ -546,7 +549,7 @@ async fn fill_default_channel_gaps() -> Result<(), AppError> {
     let Some((channel_id, root_category_id, default_locale_id, base_currency_id, timezone, theme)) =
         row
     else {
-        return Ok(());
+        return Ok(1);
     };
     if root_category_id.is_some()
         && default_locale_id.is_some()
@@ -554,7 +557,7 @@ async fn fill_default_channel_gaps() -> Result<(), AppError> {
         && timezone.is_some()
         && theme.is_some()
     {
-        return Ok(());
+        return Ok(channel_id);
     }
     // Cada FK se resuelve por su código (o por ser la raíz del árbol) y solo
     // se rellena si existe la fila destino: inventar un id haría abortar el
@@ -601,7 +604,7 @@ async fn fill_default_channel_gaps() -> Result<(), AppError> {
         }
     }
     if sets.is_empty() {
-        return Ok(());
+        return Ok(channel_id);
     }
     let sql = format!(
         "UPDATE `channels` SET {}, `updated_at` = ? WHERE `id` = ?",
@@ -610,7 +613,7 @@ async fn fill_default_channel_gaps() -> Result<(), AppError> {
     binds.push(json!(now()));
     binds.push(json!(channel_id));
     db::execute(&sql, &binds).await.map_err(internal)?;
-    Ok(())
+    Ok(channel_id)
 }
 
 /// ISO-3166 alpha-2 selection (the full 250-country list lands with the
