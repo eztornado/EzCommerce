@@ -434,10 +434,13 @@ async fn seed_root_category() -> Result<(), AppError> {
 
 async fn seed_inventory_source() -> Result<(), AppError> {
     let stamp = now();
+    // Sin id forzado: `code` es UNIQUE y `insert_ignore` deduplica por código,
+    // así que el almacén default se siembra en el id que toque aunque otra
+    // fila ocupe el 1 (BDs desplazadas); forzarlo lo dejaba sin sembrar y el
+    // catálogo demo sin stock (#56, review PR #57).
     insert_ignore(
         "inventory_sources",
         &[
-            "id",
             "code",
             "name",
             "priority",
@@ -446,7 +449,6 @@ async fn seed_inventory_source() -> Result<(), AppError> {
             "updated_at",
         ],
         &[
-            json!(1),
             json!("default"),
             json!("Default"),
             json!(0),
@@ -481,9 +483,19 @@ async fn seed_channel() -> Result<(), AppError> {
             json!("UTC"),
             json!("default"),
             Value::Null,
-            json!(1),
-            json!(id_of("locales", "en").await.unwrap_or(1)),
-            json!(id_of("currencies", "EUR").await.unwrap_or(2)),
+            // FKs resueltas si la fila destino existe; NULL si no (el
+            // fill_default_channel_gaps las rellena por su fuente natural).
+            // Inventar un id de respaldo violaría la FK en BDs con el
+            // AUTOINCREMENT desplazado (#56, review PR #57).
+            Value::Null,
+            match id_of("locales", "en").await {
+                Some(id) => json!(id),
+                None => Value::Null,
+            },
+            match id_of("currencies", "EUR").await {
+                Some(id) => json!(id),
+                None => Value::Null,
+            },
             json!(stamp),
             json!(stamp),
         ],
@@ -551,7 +563,10 @@ async fn seed_channel() -> Result<(), AppError> {
 /// del canal default resuelto para que los pivotes que `seed_channel` inserta
 /// después apunten al mismo canal en BDs con AUTOINCREMENT desplazado (sin
 /// fila `code = 'default'` aborta con error explícito: no hay canal real al
-/// que enlazar los pivotes).
+/// que enlazar los pivotes). Si no hubiera raíces de categorías,
+/// `root_category_id` se queda a NULL A PROPÓSITO (elegir una hija dejaría el
+/// catálogo parcial en silencio): lo cubren los fallbacks de runtime del
+/// issue #60.
 async fn fill_default_channel_gaps() -> Result<i64, AppError> {
     let pool = pool()?;
     // El canal se resuelve por `code = 'default'` (la 0022 vincula el locale
@@ -571,11 +586,24 @@ async fn fill_default_channel_gaps() -> Result<i64, AppError> {
     else {
         // Sin fila `code = 'default'` no hay canal real al que enlazar los
         // pivotes: usar el id 1 a ciegas podría vincularlos a un canal ajeno
-        // cuando el id está ocupado (#56, review PR #57). Error explícito
-        // en vez de inventar el id.
+        // cuando el id está ocupado (#56, review PR #57). Error explícito y
+        // accionable en vez de inventar el id.
+        let occupant: Option<String> = sqlx::query_scalar(
+            "SELECT `code` FROM `channels` WHERE `id` = 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
         return Err(internal(std::io::Error::new(
             std::io::ErrorKind::Other,
-            "seed_channel: no channel with code 'default'; cannot link channel pivots",
+            format!(
+                "seed_channel: no channel row with code 'default', so channel pivots cannot be linked{}; \
+                 restore the default channel (or rename its code back) and re-run the seed",
+                occupant
+                    .map(|code| format!(" (channel id 1 currently holds code '{code}')"))
+                    .unwrap_or_default(),
+            ),
         )));
     };
     if root_category_id.is_some()
@@ -859,6 +887,14 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
     }
     larust_support::tracing::info!("SEED_DEMO_DATA=true; creando catálogo demo");
 
+    // Almacén resuelto por código: el stock demo debe colgar del mismo source
+    // que el pivote channel_inventory_sources del canal default; el id 1 fijo
+    // lo descuelga en BDs con el AUTOINCREMENT desplazado y el chequeo de
+    // stock del carrito devolvería 0 (abortando los pedidos demo) (#56,
+    // review PR #57). Sin almacén, sin stock demo (los productos se crean
+    // igual).
+    let inventory_source_id = id_of("inventory_sources", "default").await;
+
     let stamp = now();
     // Categories under root.
     let demo_categories: &[(&str, &str)] = &[
@@ -995,14 +1031,17 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
         .bind(category_id)
         .execute(pool)
         .await;
-        let _ = sqlx::query(
-            "INSERT INTO `product_inventories` (`qty`, `product_id`, `inventory_source_id`, `created_at`, `updated_at`) VALUES (100, ?, 1, ?, ?)",
-        )
-        .bind(product_id)
-        .bind(&stamp)
-        .bind(&stamp)
-        .execute(pool)
-        .await;
+        if let Some(source_id) = inventory_source_id {
+            let _ = sqlx::query(
+                "INSERT INTO `product_inventories` (`qty`, `product_id`, `inventory_source_id`, `created_at`, `updated_at`) VALUES (100, ?, ?, ?, ?)",
+            )
+            .bind(product_id)
+            .bind(source_id)
+            .bind(&stamp)
+            .bind(&stamp)
+            .execute(pool)
+            .await;
+        }
 
         index += 1;
         let _ = index;
@@ -1069,14 +1108,17 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
         set_attr(variant_id, "color", json!(color_option_id)).await;
         set_attr(variant_id, "manage_stock", json!(1)).await;
         set_attr(variant_id, "weight", json!(1)).await;
-        let _ = sqlx::query(
-            "INSERT INTO `product_inventories` (`qty`, `product_id`, `inventory_source_id`, `created_at`, `updated_at`) VALUES (50, ?, 1, ?, ?)",
-        )
-        .bind(variant_id)
-        .bind(&stamp)
-        .bind(&stamp)
-        .execute(pool)
-        .await;
+        if let Some(source_id) = inventory_source_id {
+            let _ = sqlx::query(
+                "INSERT INTO `product_inventories` (`qty`, `product_id`, `inventory_source_id`, `created_at`, `updated_at`) VALUES (50, ?, ?, ?, ?)",
+            )
+            .bind(variant_id)
+            .bind(source_id)
+            .bind(&stamp)
+            .bind(&stamp)
+            .execute(pool)
+            .await;
+        }
     }
     let _ = sqlx::query(
         "INSERT OR IGNORE INTO `product_categories` (`product_id`, `category_id`) VALUES (?, ?)",
