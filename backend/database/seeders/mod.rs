@@ -89,6 +89,15 @@ async fn id_of(table: &str, code: &str) -> Option<i64> {
         .ok()
 }
 
+/// Id del canal default resuelto por `code = 'default'` (determinista con
+/// `ORDER BY id`): los seeds demo no inventan `channel_id = 1` porque en BDs
+/// con el AUTOINCREMENT desplazado violaría la FK o enlazaría los pivotes a
+/// un canal ajeno (#56, review PR #57). `None` = no hay canal default: los
+/// datos demo se saltan en vez de abortar el seed.
+async fn demo_channel_id() -> Option<i64> {
+    id_of("channels", "default").await
+}
+
 pub async fn run() -> Result<(), AppError> {
     let config = config();
     seed_locales_and_currencies().await?;
@@ -425,10 +434,13 @@ async fn seed_root_category() -> Result<(), AppError> {
 
 async fn seed_inventory_source() -> Result<(), AppError> {
     let stamp = now();
+    // Sin id forzado: `code` es UNIQUE y `insert_ignore` deduplica por código,
+    // así que el almacén default se siembra en el id que toque aunque otra
+    // fila ocupe el 1 (BDs desplazadas); forzarlo lo dejaba sin sembrar y el
+    // catálogo demo sin stock (#56, review PR #57).
     insert_ignore(
         "inventory_sources",
         &[
-            "id",
             "code",
             "name",
             "priority",
@@ -437,7 +449,6 @@ async fn seed_inventory_source() -> Result<(), AppError> {
             "updated_at",
         ],
         &[
-            json!(1),
             json!("default"),
             json!("Default"),
             json!(0),
@@ -472,19 +483,30 @@ async fn seed_channel() -> Result<(), AppError> {
             json!("UTC"),
             json!("default"),
             Value::Null,
-            json!(1),
-            json!(id_of("locales", "en").await.unwrap_or(1)),
-            json!(id_of("currencies", "EUR").await.unwrap_or(2)),
+            // FKs resueltas si la fila destino existe; NULL si no (el
+            // fill_default_channel_gaps las rellena por su fuente natural).
+            // Inventar un id de respaldo violaría la FK en BDs con el
+            // AUTOINCREMENT desplazado (#56, review PR #57).
+            Value::Null,
+            match id_of("locales", "en").await {
+                Some(id) => json!(id),
+                None => Value::Null,
+            },
+            match id_of("currencies", "EUR").await {
+                Some(id) => json!(id),
+                None => Value::Null,
+            },
             json!(stamp),
             json!(stamp),
         ],
     )
     .await?;
+    let default_channel_id = fill_default_channel_gaps().await?;
     insert_ignore(
         "channel_translations",
         &["channel_id", "locale", "name", "description", "created_at", "updated_at"],
         &[
-            json!(1),
+            json!(default_channel_id),
             json!("en"),
             json!("EzCommerce"),
             json!("EzCommerce store"),
@@ -498,7 +520,7 @@ async fn seed_channel() -> Result<(), AppError> {
             insert_ignore(
                 "channel_locales",
                 &["channel_id", "locale_id"],
-                &[json!(1), json!(locale_id)],
+                &[json!(default_channel_id), json!(locale_id)],
             )
             .await?;
         }
@@ -508,18 +530,146 @@ async fn seed_channel() -> Result<(), AppError> {
             insert_ignore(
                 "channel_currencies",
                 &["channel_id", "currency_id"],
-                &[json!(1), json!(currency_id)],
+                &[json!(default_channel_id), json!(currency_id)],
             )
             .await?;
         }
     }
-    insert_ignore(
-        "channel_inventory_sources",
-        &["channel_id", "inventory_source_id", "created_at", "updated_at"],
-        &[json!(1), json!(1), json!(stamp), json!(stamp)],
-    )
-    .await?;
+    // Almacén resuelto por código (el sembrado es code 'default'): el id 1
+    // fijo apuntaría a otro almacén o violaría la FK en BDs desplazadas
+    // (#56, review PR #57). Sin almacén, se omite el pivote.
+    if let Some(inventory_source_id) = id_of("inventory_sources", "default").await {
+        insert_ignore(
+            "channel_inventory_sources",
+            &["channel_id", "inventory_source_id", "created_at", "updated_at"],
+            &[
+                json!(default_channel_id),
+                json!(inventory_source_id),
+                json!(stamp),
+                json!(stamp),
+            ],
+        )
+        .await?;
+    }
     Ok(())
+}
+
+/// La migración 0022 crea el channel por defecto en instalaciones nuevas
+/// (`migrate` corre antes que el seed) y `insert_ignore` no toca un registro
+/// ya existente, así que ahí los campos que referencian datos del seed
+/// quedarían NULL (los fallbacks del código resuelven la moneda base a USD en
+/// lugar de la EUR que el seed pretende). Se rellenan solo los huecos, sin
+/// pisar nunca lo que el admin haya configurado en redeploys. Devuelve el id
+/// del canal default resuelto para que los pivotes que `seed_channel` inserta
+/// después apunten al mismo canal en BDs con AUTOINCREMENT desplazado (sin
+/// fila `code = 'default'` aborta con error explícito: no hay canal real al
+/// que enlazar los pivotes). Si no hubiera raíces de categorías,
+/// `root_category_id` se queda a NULL A PROPÓSITO (elegir una hija dejaría el
+/// catálogo parcial en silencio): lo cubren los fallbacks de runtime del
+/// issue #60.
+async fn fill_default_channel_gaps() -> Result<i64, AppError> {
+    let pool = pool()?;
+    // El canal se resuelve por `code = 'default'` (la 0022 vincula el locale
+    // al mismo canal): en BDs con el AUTOINCREMENT desplazado el default no
+    // tiene por qué vivir en id 1, y `ORDER BY id LIMIT 1` lo hace
+    // determinista aunque el UNIQUE de `code` lo impida.
+    let row: Option<(i64, Option<i64>, Option<i64>, Option<i64>, Option<String>, Option<String>)> =
+        sqlx::query_as(
+            "SELECT `id`, `root_category_id`, `default_locale_id`, `base_currency_id`, \
+             `timezone`, `theme` FROM `channels` WHERE `code` = 'default' ORDER BY `id` LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(internal)?;
+    let Some((channel_id, root_category_id, default_locale_id, base_currency_id, timezone, theme)) =
+        row
+    else {
+        // Sin fila `code = 'default'` no hay canal real al que enlazar los
+        // pivotes: usar el id 1 a ciegas podría vincularlos a un canal ajeno
+        // cuando el id está ocupado (#56, review PR #57). Error explícito y
+        // accionable en vez de inventar el id.
+        let occupant: Option<String> = sqlx::query_scalar(
+            "SELECT `code` FROM `channels` WHERE `id` = 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+        return Err(internal(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!(
+                "seed_channel: no channel row with code 'default', so channel pivots cannot be linked{}; \
+                 restore the default channel (or rename its code back) and re-run the seed",
+                occupant
+                    .map(|code| format!(" (channel id 1 currently holds code '{code}')"))
+                    .unwrap_or_default(),
+            ),
+        )));
+    };
+    if root_category_id.is_some()
+        && default_locale_id.is_some()
+        && base_currency_id.is_some()
+        && timezone.is_some()
+        && theme.is_some()
+    {
+        return Ok(channel_id);
+    }
+    // Cada FK se resuelve por su código (o por ser la raíz del árbol) y solo
+    // se rellena si existe la fila destino: inventar un id haría abortar el
+    // seed con una FK (1452 en MySQL). Si algo no resuelve se deja a NULL y
+    // no se reintenta a ciegas.
+    let mut sets: Vec<&'static str> = Vec::new();
+    let mut binds: Vec<Value> = Vec::new();
+    if timezone.is_none() {
+        sets.push("`timezone` = ?");
+        binds.push(json!("UTC"));
+    }
+    if theme.is_none() {
+        sets.push("`theme` = ?");
+        binds.push(json!("default"));
+    }
+    if root_category_id.is_none() {
+        // Raíz del árbol: SOLO filas con `parent_id` NULL (raíces reales);
+        // `_lft`/`id` desempatan entre raíces de forma determinista. Elegir
+        // una hija como raíz dejaría el catálogo del canal vacío o parcial de
+        // forma silenciosa (#56, review PR #57): si no hay raíces se queda a
+        // NULL y lo resuelven los fallbacks de runtime (issue #60).
+        let root: Option<i64> = sqlx::query_scalar(
+            "SELECT `id` FROM `categories` \
+             WHERE `parent_id` IS NULL ORDER BY `_lft`, `id` LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+        if let Some(root) = root {
+            sets.push("`root_category_id` = ?");
+            binds.push(json!(root));
+        }
+    }
+    if default_locale_id.is_none() {
+        if let Some(locale) = id_of("locales", "en").await {
+            sets.push("`default_locale_id` = ?");
+            binds.push(json!(locale));
+        }
+    }
+    if base_currency_id.is_none() {
+        if let Some(currency) = id_of("currencies", "EUR").await {
+            sets.push("`base_currency_id` = ?");
+            binds.push(json!(currency));
+        }
+    }
+    if sets.is_empty() {
+        return Ok(channel_id);
+    }
+    let sql = format!(
+        "UPDATE `channels` SET {}, `updated_at` = ? WHERE `id` = ?",
+        sets.join(", ")
+    );
+    binds.push(json!(now()));
+    binds.push(json!(channel_id));
+    db::execute(&sql, &binds).await.map_err(internal)?;
+    Ok(channel_id)
 }
 
 /// ISO-3166 alpha-2 selection (the full 250-country list lands with the
@@ -737,6 +887,14 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
     }
     larust_support::tracing::info!("SEED_DEMO_DATA=true; creando catálogo demo");
 
+    // Almacén resuelto por código: el stock demo debe colgar del mismo source
+    // que el pivote channel_inventory_sources del canal default; el id 1 fijo
+    // lo descuelga en BDs con el AUTOINCREMENT desplazado y el chequeo de
+    // stock del carrito devolvería 0 (abortando los pedidos demo) (#56,
+    // review PR #57). Sin almacén, sin stock demo (los productos se crean
+    // igual).
+    let inventory_source_id = id_of("inventory_sources", "default").await;
+
     let stamp = now();
     // Categories under root.
     let demo_categories: &[(&str, &str)] = &[
@@ -873,14 +1031,17 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
         .bind(category_id)
         .execute(pool)
         .await;
-        let _ = sqlx::query(
-            "INSERT INTO `product_inventories` (`qty`, `product_id`, `inventory_source_id`, `created_at`, `updated_at`) VALUES (100, ?, 1, ?, ?)",
-        )
-        .bind(product_id)
-        .bind(&stamp)
-        .bind(&stamp)
-        .execute(pool)
-        .await;
+        if let Some(source_id) = inventory_source_id {
+            let _ = sqlx::query(
+                "INSERT INTO `product_inventories` (`qty`, `product_id`, `inventory_source_id`, `created_at`, `updated_at`) VALUES (100, ?, ?, ?, ?)",
+            )
+            .bind(product_id)
+            .bind(source_id)
+            .bind(&stamp)
+            .bind(&stamp)
+            .execute(pool)
+            .await;
+        }
 
         index += 1;
         let _ = index;
@@ -947,14 +1108,17 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
         set_attr(variant_id, "color", json!(color_option_id)).await;
         set_attr(variant_id, "manage_stock", json!(1)).await;
         set_attr(variant_id, "weight", json!(1)).await;
-        let _ = sqlx::query(
-            "INSERT INTO `product_inventories` (`qty`, `product_id`, `inventory_source_id`, `created_at`, `updated_at`) VALUES (50, ?, 1, ?, ?)",
-        )
-        .bind(variant_id)
-        .bind(&stamp)
-        .bind(&stamp)
-        .execute(pool)
-        .await;
+        if let Some(source_id) = inventory_source_id {
+            let _ = sqlx::query(
+                "INSERT INTO `product_inventories` (`qty`, `product_id`, `inventory_source_id`, `created_at`, `updated_at`) VALUES (50, ?, ?, ?, ?)",
+            )
+            .bind(variant_id)
+            .bind(source_id)
+            .bind(&stamp)
+            .bind(&stamp)
+            .execute(pool)
+            .await;
+        }
     }
     let _ = sqlx::query(
         "INSERT OR IGNORE INTO `product_categories` (`product_id`, `category_id`) VALUES (?, ?)",
@@ -994,6 +1158,11 @@ async fn seed_demo_home() -> Result<(), AppError> {
     if existing > 0 {
         return Ok(());
     }
+    // Canal resuelto por código: los seeds demo no inventan channel_id 1
+    // (#56, review PR #57). Sin canal default, sin datos demo.
+    let Some(channel_id) = demo_channel_id().await else {
+        return Ok(());
+    };
     let stamp = now();
 
     let slides = json!({
@@ -1004,8 +1173,9 @@ async fn seed_demo_home() -> Result<(), AppError> {
         ]
     });
     let _ = sqlx::query(
-        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('image_carousel', 'Hero Slider', 1, 1, 1, 'default', ?, ?)",
+        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('image_carousel', 'Hero Slider', 1, 1, ?, 'default', ?, ?)",
     )
+    .bind(channel_id)
     .bind(&stamp)
     .bind(&stamp)
     .execute(pool)
@@ -1025,8 +1195,9 @@ async fn seed_demo_home() -> Result<(), AppError> {
     .map_err(internal)?;
 
     let _ = sqlx::query(
-        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('category_carousel', 'Shop by Category', 2, 1, 1, 'default', ?, ?)",
+        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('category_carousel', 'Shop by Category', 2, 1, ?, 'default', ?, ?)",
     )
+    .bind(channel_id)
     .bind(&stamp)
     .bind(&stamp)
     .execute(pool)
@@ -1046,8 +1217,9 @@ async fn seed_demo_home() -> Result<(), AppError> {
     .map_err(internal)?;
 
     let _ = sqlx::query(
-        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('product_carousel', 'New Products', 3, 1, 1, 'default', ?, ?)",
+        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('product_carousel', 'New Products', 3, 1, ?, 'default', ?, ?)",
     )
+    .bind(channel_id)
     .bind(&stamp)
     .bind(&stamp)
     .execute(pool)
@@ -1067,8 +1239,9 @@ async fn seed_demo_home() -> Result<(), AppError> {
     .map_err(internal)?;
 
     let _ = sqlx::query(
-        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('static_content', 'Offer Banner', 4, 1, 1, 'default', ?, ?)",
+        "INSERT INTO `theme_sections` (`type`, `name`, `sort_order`, `status`, `channel_id`, `theme_code`, `created_at`, `updated_at`) VALUES ('static_content', 'Offer Banner', 4, 1, ?, 'default', ?, ?)",
     )
+    .bind(channel_id)
     .bind(&stamp)
     .bind(&stamp)
     .execute(pool)
@@ -1106,6 +1279,10 @@ async fn seed_demo_theme_home() -> Result<(), AppError> {
     if existing > 0 {
         return Ok(());
     }
+    // Canal resuelto por código, no id 1 fijo (#56, review PR #57).
+    let Some(channel_id) = demo_channel_id().await else {
+        return Ok(());
+    };
     let stamp = now();
     // db::insert devuelve el id real del INSERT (last_insert_id robusto por
     // dialecto, ver Support/db.rs): MAX(id) posterior asociaría la traducción
@@ -1118,7 +1295,7 @@ async fn seed_demo_theme_home() -> Result<(), AppError> {
             "name": "Demo banner",
             "sort_order": 1,
             "status": 1,
-            "channel_id": 1,
+            "channel_id": channel_id,
             "theme_code": "demo",
             "created_at": stamp,
             "updated_at": stamp,
@@ -1314,7 +1491,7 @@ async fn seed_demo_cart_rules() -> Result<(), AppError> {
     .await
     .map_err(internal)?;
     let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `cart_rules`").fetch_one(pool).await.map_err(internal)?;
-    for channel_id in [1] {
+    if let Some(channel_id) = demo_channel_id().await {
         let _ = db::execute("INSERT OR IGNORE INTO `cart_rule_channels` (`cart_rule_id`, `channel_id`) VALUES (?, ?)", &[Value::from(rule_id), Value::from(channel_id)]).await;
     }
     for group_id in [1, 2] {
@@ -1332,7 +1509,7 @@ async fn seed_demo_cart_rules() -> Result<(), AppError> {
     .await
     .map_err(internal)?;
     let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `cart_rules`").fetch_one(pool).await.map_err(internal)?;
-    for channel_id in [1] {
+    if let Some(channel_id) = demo_channel_id().await {
         let _ = db::execute("INSERT OR IGNORE INTO `cart_rule_channels` (`cart_rule_id`, `channel_id`) VALUES (?, ?)", &[Value::from(rule_id), Value::from(channel_id)]).await;
     }
     for group_id in [1, 2] {
@@ -1371,7 +1548,9 @@ async fn seed_demo_catalog_rule() -> Result<(), AppError> {
     .await
     .map_err(internal)?;
     let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `catalog_rules`").fetch_one(pool).await.map_err(internal)?;
-    let _ = db::execute("INSERT OR IGNORE INTO `catalog_rule_channels` (`catalog_rule_id`, `channel_id`) VALUES (?, 1)", &[Value::from(rule_id)]).await;
+    if let Some(channel_id) = demo_channel_id().await {
+        let _ = db::execute("INSERT OR IGNORE INTO `catalog_rule_channels` (`catalog_rule_id`, `channel_id`) VALUES (?, ?)", &[Value::from(rule_id), Value::from(channel_id)]).await;
+    }
     for group_id in [1, 2] {
         let _ = db::execute("INSERT OR IGNORE INTO `catalog_rule_customer_groups` (`catalog_rule_id`, `customer_group_id`) VALUES (?, ?)", &[Value::from(rule_id), Value::from(group_id)]).await;
     }
@@ -1449,6 +1628,13 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
     if existing.is_some() {
         return Ok(());
     }
+    // Canal resuelto por código (#56, review PR #57): carritos, wishlist y
+    // pedidos demo se ligan al canal default real. Sin canal, sin demo (los
+    // pedidos pasan por el motor real de carrito, que valida stock a través
+    // del pivote channel_inventory_sources del canal del carrito).
+    let Some(channel_id) = demo_channel_id().await else {
+        return Ok(());
+    };
 
     let stamp = now();
     let Ok(password_hash) = crate::support::auth::hash_password("customer123") else {
@@ -1528,7 +1714,7 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
 
     // 1) Ana: bolsa + reloj -> factura + envío (completed).
     if p1 > 0 && p2 > 0 {
-        let order_id = demo_order(ana, "Ana", "García", &[(p1, 1.0), (p2, 1.0)]).await?;
+        let order_id = demo_order(channel_id, ana, "Ana", "García", &[(p1, 1.0), (p2, 1.0)]).await?;
         if order_id > 0 {
             let _ = crate::support::sales::create_invoice(order_id).await;
             let selected = larust_support::serde_json::Map::new();
@@ -1538,7 +1724,7 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
     }
     // 2) Ana: gorra -> factura (processing).
     if p3 > 0 {
-        let order_id = demo_order(ana, "Ana", "García", &[(p3, 2.0)]).await?;
+        let order_id = demo_order(channel_id, ana, "Ana", "García", &[(p3, 2.0)]).await?;
         if order_id > 0 {
             let _ = crate::support::sales::create_invoice(order_id).await;
             let _ = crate::support::sales::update_order_status(order_id).await;
@@ -1546,11 +1732,11 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
     }
     // 3) Marc: bolsa -> se queda 'pending' (estado de creación, sin recalcular).
     if p1 > 0 {
-        let _ = demo_order(marc, "Marc", "Puig", &[(p1, 1.0)]).await?;
+        let _ = demo_order(channel_id, marc, "Marc", "Puig", &[(p1, 1.0)]).await?;
     }
     // 4) Laura: zapatilla verde (variante configurable) -> factura + envío.
     if variant_green > 0 {
-        let order_id = demo_order(laura, "Laura", "Ortega", &[(variant_green, 1.0)]).await?;
+        let order_id = demo_order(channel_id, laura, "Laura", "Ortega", &[(variant_green, 1.0)]).await?;
         if order_id > 0 {
             let _ = crate::support::sales::create_invoice(order_id).await;
             let selected = larust_support::serde_json::Map::new();
@@ -1565,8 +1751,9 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
     for sku in ["EZ-BAG-01", "EZ-WATCH-01"] {
         if let Ok(Some(product_id)) = demo_product_id(sku).await {
             sqlx::query(
-                "INSERT INTO `wishlist_items` (`channel_id`, `product_id`, `customer_id`, `created_at`, `updated_at`) VALUES (1, ?, ?, ?, ?)",
+                "INSERT INTO `wishlist_items` (`channel_id`, `product_id`, `customer_id`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?)",
             )
+            .bind(channel_id)
             .bind(product_id)
             .bind(ana)
             .bind(&stamp)
@@ -1619,8 +1806,11 @@ async fn demo_product_id(sku: &str) -> Result<Option<i64>, AppError> {
 }
 
 /// Crea un pedido demo pasando por el carrito real (motor de carrito +
-/// ventas), con pago y direcciones de Madrid.
+/// ventas), con pago y direcciones de Madrid. El carrito se liga al canal
+/// default resuelto (#56, review PR #57): el chequeo de stock del motor usa
+/// el pivote channel_inventory_sources del canal del carrito.
 async fn demo_order(
+    channel_id: i64,
     customer_id: i64,
     first: &str,
     last: &str,
@@ -1631,7 +1821,7 @@ async fn demo_order(
         customer_id: Some(customer_id),
         cart_token: None,
     };
-    let cart = crate::support::cart::get_or_create_cart(&context, 1, "EUR", "EUR")
+    let cart = crate::support::cart::get_or_create_cart(&context, channel_id, "EUR", "EUR")
         .await
         .map_err(internal)?;
     for (product_id, qty) in items {
