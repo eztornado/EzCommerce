@@ -59,11 +59,21 @@ function writeBrandCache(brand: ShopBrand): void {
 
 const CHANNEL_THEME_CACHE_KEY = 'shop_channel_theme';
 
+/** La clave incluye el host porque el backend resuelve el canal por `Host`;
+ *  así el hint de un canal no se pinta al abrir otro en el mismo navegador. */
+function channelThemeCacheKey(): string {
+  try {
+    return `${CHANNEL_THEME_CACHE_KEY}:${window.location.host}`;
+  } catch {
+    return `${CHANNEL_THEME_CACHE_KEY}:unknown`;
+  }
+}
+
 /** Tema del canal cacheado para resolver el primer render antes de que
  *  responda /core/context (#61): evita el flash default→tema del canal. */
 function readChannelThemeCache(): string | null {
   try {
-    const raw = localStorage.getItem(CHANNEL_THEME_CACHE_KEY);
+    const raw = localStorage.getItem(channelThemeCacheKey());
     return typeof raw === 'string' && raw.trim() ? raw : null;
   } catch {
     return null;
@@ -72,13 +82,14 @@ function readChannelThemeCache(): string | null {
 
 function writeChannelThemeCache(theme: unknown): void {
   try {
+    const key = channelThemeCacheKey();
     // Se persiste el código RAW del backend y se normaliza al leerlo
     // (resolveThemeCode): un despliegue que registre el tema más tarde
     // adopta la caché existente sin migración.
     if (typeof theme === 'string' && theme.trim()) {
-      localStorage.setItem(CHANNEL_THEME_CACHE_KEY, theme);
+      localStorage.setItem(key, theme);
     } else {
-      localStorage.removeItem(CHANNEL_THEME_CACHE_KEY);
+      localStorage.removeItem(key);
     }
   } catch {
     /* almacenamiento no disponible */
