@@ -15,9 +15,14 @@ INSERT INTO `channels` (`id`, `code`, `is_maintenance_on`, `created_at`, `update
 SELECT 1, 'default', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
 WHERE NOT EXISTS (SELECT 1 FROM `channels` WHERE `id` = 1 OR `code` = 'default');
 
+-- El canal se resuelve por `code = 'default'` y no por `id = 1`: si una BD
+-- tuviera el canal renombrado o con el AUTOINCREMENT desplazado, vincular
+-- por id volvería a violar la FK. Sin canal no hay nada que vincular.
 INSERT INTO `channel_locales` (`channel_id`, `locale_id`)
-SELECT 1, `id` FROM `locales`
-WHERE `code` = 'ja'
+SELECT c.`id`, l.`id` FROM `channels` c, `locales` l
+WHERE c.`code` = 'default'
+  AND l.`code` = 'ja'
   AND NOT EXISTS (
-    SELECT 1 FROM `channel_locales` WHERE `channel_id` = 1 AND `locale_id` = `locales`.`id`
+    SELECT 1 FROM `channel_locales`
+    WHERE `channel_id` = c.`id` AND `locale_id` = l.`id`
   );

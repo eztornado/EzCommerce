@@ -551,23 +551,54 @@ async fn fill_default_channel_gaps() -> Result<(), AppError> {
     {
         return Ok(());
     }
-    db::execute(
-        "UPDATE `channels` SET \
-         `timezone` = COALESCE(`timezone`, 'UTC'), \
-         `theme` = COALESCE(`theme`, 'default'), \
-         `root_category_id` = COALESCE(`root_category_id`, 1), \
-         `default_locale_id` = COALESCE(`default_locale_id`, ?), \
-         `base_currency_id` = COALESCE(`base_currency_id`, ?), \
-         `updated_at` = ? \
-         WHERE `id` = 1",
-        &[
-            json!(id_of("locales", "en").await.unwrap_or(1)),
-            json!(id_of("currencies", "EUR").await.unwrap_or(2)),
-            json!(now()),
-        ],
-    )
-    .await
-    .map_err(internal)?;
+    // Cada FK se resuelve por su código (o por ser la raíz del árbol) y solo
+    // se rellena si existe la fila destino: inventar un id haría abortar el
+    // seed con una FK (1452 en MySQL), y los fallbacks de la app ya toleran
+    // el NULL (root→1, locale→'en', moneda base→la primera).
+    let mut sets: Vec<&'static str> = Vec::new();
+    let mut binds: Vec<Value> = Vec::new();
+    if timezone.is_none() {
+        sets.push("`timezone` = ?");
+        binds.push(json!("UTC"));
+    }
+    if theme.is_none() {
+        sets.push("`theme` = ?");
+        binds.push(json!("default"));
+    }
+    if root_category_id.is_none() {
+        let root: Option<i64> = sqlx::query_scalar(
+            "SELECT `id` FROM `categories` WHERE `parent_id` IS NULL ORDER BY `id` LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+        if let Some(root) = root {
+            sets.push("`root_category_id` = ?");
+            binds.push(json!(root));
+        }
+    }
+    if default_locale_id.is_none() {
+        if let Some(locale) = id_of("locales", "en").await {
+            sets.push("`default_locale_id` = ?");
+            binds.push(json!(locale));
+        }
+    }
+    if base_currency_id.is_none() {
+        if let Some(currency) = id_of("currencies", "EUR").await {
+            sets.push("`base_currency_id` = ?");
+            binds.push(json!(currency));
+        }
+    }
+    if sets.is_empty() {
+        return Ok(());
+    }
+    let sql = format!(
+        "UPDATE `channels` SET {}, `updated_at` = ? WHERE `id` = 1",
+        sets.join(", ")
+    );
+    binds.push(json!(now()));
+    db::execute(&sql, &binds).await.map_err(internal)?;
     Ok(())
 }
 
