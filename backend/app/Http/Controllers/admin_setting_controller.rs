@@ -374,7 +374,12 @@ impl AdminSettingController {
         }
         row.insert("updated_at".into(), json!(now()));
         match db::update("locales", id, &row).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The locale has been updated successfully."),
+            Ok(_) => {
+                // Renombrar el código del locale por defecto del canal deja
+                // obsoleta la caché de fallback (#58).
+                crate::support::core::invalidate_default_locale_cache();
+                resource(Value::Array(Vec::new()), "The locale has been updated successfully.")
+            }
             Err(error) => error.into(),
         }
     }
@@ -402,7 +407,13 @@ impl AdminSettingController {
             );
         }
         match db::delete("locales", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The locale has been deleted successfully."),
+            Ok(_) => {
+                // Seguro extra: si la caché conservara este locale por
+                // cualquier camino (p. ej. renombres previos), no quedará
+                // servido un código borrado (#58).
+                crate::support::core::invalidate_default_locale_cache();
+                resource(Value::Array(Vec::new()), "The locale has been deleted successfully.")
+            }
             Err(error) => error.into(),
         }
     }
