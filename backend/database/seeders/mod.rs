@@ -531,15 +531,20 @@ async fn seed_channel() -> Result<(), AppError> {
 /// pisar nunca lo que el admin haya configurado en redeploys.
 async fn fill_default_channel_gaps() -> Result<(), AppError> {
     let pool = pool()?;
-    let row: Option<(Option<i64>, Option<i64>, Option<i64>, Option<String>, Option<String>)> =
+    // El canal se resuelve por `code = 'default'` (la 0022 vincula el locale
+    // al mismo canal): en BDs con el AUTOINCREMENT desplazado el default no
+    // tiene por qué vivir en id 1, y `ORDER BY id LIMIT 1` lo hace
+    // determinista aunque el UNIQUE de `code` lo impida.
+    let row: Option<(i64, Option<i64>, Option<i64>, Option<i64>, Option<String>, Option<String>)> =
         sqlx::query_as(
-            "SELECT `root_category_id`, `default_locale_id`, `base_currency_id`, \
-             `timezone`, `theme` FROM `channels` WHERE `id` = 1 LIMIT 1",
+            "SELECT `id`, `root_category_id`, `default_locale_id`, `base_currency_id`, \
+             `timezone`, `theme` FROM `channels` WHERE `code` = 'default' ORDER BY `id` LIMIT 1",
         )
         .fetch_optional(pool)
         .await
         .map_err(internal)?;
-    let Some((root_category_id, default_locale_id, base_currency_id, timezone, theme)) = row
+    let Some((channel_id, root_category_id, default_locale_id, base_currency_id, timezone, theme)) =
+        row
     else {
         return Ok(());
     };
@@ -553,8 +558,8 @@ async fn fill_default_channel_gaps() -> Result<(), AppError> {
     }
     // Cada FK se resuelve por su código (o por ser la raíz del árbol) y solo
     // se rellena si existe la fila destino: inventar un id haría abortar el
-    // seed con una FK (1452 en MySQL), y los fallbacks de la app ya toleran
-    // el NULL (root→1, locale→'en', moneda base→la primera).
+    // seed con una FK (1452 en MySQL). Si algo no resuelve se deja a NULL y
+    // no se reintenta a ciegas.
     let mut sets: Vec<&'static str> = Vec::new();
     let mut binds: Vec<Value> = Vec::new();
     if timezone.is_none() {
@@ -566,8 +571,13 @@ async fn fill_default_channel_gaps() -> Result<(), AppError> {
         binds.push(json!("default"));
     }
     if root_category_id.is_none() {
+        // Raíz del árbol: preferencia por filas con `parent_id` NULL (raíces
+        // reales, la más a la izquierda primero) y como último recurso la
+        // categoría con `_lft` mínimo; `id` final para que sea determinista
+        // aunque existieran varias raíces de sistema.
         let root: Option<i64> = sqlx::query_scalar(
-            "SELECT `id` FROM `categories` WHERE `parent_id` IS NULL ORDER BY `id` LIMIT 1",
+            "SELECT `id` FROM `categories` \
+             ORDER BY `parent_id` IS NOT NULL, `_lft`, `id` LIMIT 1",
         )
         .fetch_optional(pool)
         .await
@@ -594,10 +604,11 @@ async fn fill_default_channel_gaps() -> Result<(), AppError> {
         return Ok(());
     }
     let sql = format!(
-        "UPDATE `channels` SET {}, `updated_at` = ? WHERE `id` = 1",
+        "UPDATE `channels` SET {}, `updated_at` = ? WHERE `id` = ?",
         sets.join(", ")
     );
     binds.push(json!(now()));
+    binds.push(json!(channel_id));
     db::execute(&sql, &binds).await.map_err(internal)?;
     Ok(())
 }
