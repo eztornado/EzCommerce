@@ -328,8 +328,8 @@ pub async fn base_currency_code() -> Option<String> {
 }
 
 /// Caché del locale por defecto (por proceso). Se invalida desde settings
-/// al escribir `channels.default_locale_id` — el canal se reconfigura en
-/// caliente por API, no con redeploy.
+/// al escribir `channels.default_locale_id` o al editar/borrar locales —
+/// el canal se reconfigura en caliente por API, no con redeploy.
 static DEFAULT_LOCALE: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 
 /// Código del locale por defecto del canal principal: lecturas de fallback
@@ -338,14 +338,15 @@ static DEFAULT_LOCALE: std::sync::RwLock<Option<String>> = std::sync::RwLock::ne
 /// [`invalidate_default_locale_cache`]) y limitado al charset seguro
 /// `[A-Za-z0-9_-]`: el valor acaba interpolado en SQL de grids, y los
 /// códigos de locale se validan a este mismo charset al crearlos.
-/// «en» solo cuando no hay canal/locale configurado.
+/// «en» solo cuando no hay canal/locale configurado (y sin cachear en ese
+/// caso: se re-resuelve en cuanto exista uno).
 pub async fn default_locale_code() -> String {
     if let Ok(cached) = DEFAULT_LOCALE.read() {
         if let Some(locale) = cached.as_ref() {
             return locale.clone();
         }
     }
-    let resolved = db::select_one(
+    let from_db = db::select_one(
         "SELECT `l`.`code` FROM `channels` `ch` \
          LEFT JOIN `locales` `l` ON `l`.`id` = `ch`.`default_locale_id` \
          ORDER BY `ch`.`id` LIMIT 1",
@@ -354,24 +355,33 @@ pub async fn default_locale_code() -> String {
     .await
     .ok()
     .flatten()
-    .and_then(|row| row["code"].as_str().map(str::to_string))
-    .filter(|code| {
-        if is_safe_locale_code(code) {
-            true
-        } else {
+    .and_then(|row| row["code"].as_str().map(str::to_string));
+    let (resolved, cacheable) = resolve_default_locale(from_db);
+    if cacheable {
+        if let Ok(mut cache) = DEFAULT_LOCALE.write() {
+            *cache = Some(resolved.clone());
+        }
+    }
+    resolved
+}
+
+/// Resolución y cacheabilidad del locale por defecto a partir del código
+/// obtenido de BD (`None` = sin canal/locale todavía): el «en» de emergencia
+/// NO es cacheable, para no quedárselo pegado cuando el seed o el admin
+/// configuren el canal después (#58).
+fn resolve_default_locale(from_db: Option<String>) -> (String, bool) {
+    match from_db.as_deref() {
+        Some(code) if is_safe_locale_code(code) => (code.to_string(), true),
+        Some(code) => {
             // Códigos legacy anteriores a la validación de settings: sin
             // este log, el admin escribiría bajo «en» sin aviso.
             eprintln!(
                 "default_locale_code: channel locale {code:?} is not SQL-safe; falling back to en"
             );
-            false
+            ("en".to_string(), true)
         }
-    })
-    .unwrap_or_else(|| "en".to_string());
-    if let Ok(mut cache) = DEFAULT_LOCALE.write() {
-        *cache = Some(resolved.clone());
+        None => ("en".to_string(), false),
     }
-    resolved
 }
 
 /// Invalida la caché del locale por defecto. Debe llamarse tras escribir
@@ -415,4 +425,36 @@ pub async fn shop_currency_code(
         return None;
     }
     currency["code"].as_str().map(str::to_string)
+}
+
+#[cfg(test)]
+mod default_locale_tests {
+    use super::resolve_default_locale;
+
+    /// Sin canal/locale en BD el «en» de emergencia no es cacheable: si se
+    /// resuelve durante un arranque con `channels` vacía, debe refrescarse
+    /// cuando el seed o el admin configuren el canal (#58).
+    #[test]
+    fn emergency_en_is_not_cacheable_without_row() {
+        let (resolved, cacheable) = resolve_default_locale(None);
+        assert_eq!(resolved, "en");
+        assert!(!cacheable);
+    }
+
+    #[test]
+    fn safe_row_code_resolves_and_is_cacheable() {
+        let (resolved, cacheable) = resolve_default_locale(Some("es".to_string()));
+        assert_eq!(resolved, "es");
+        assert!(cacheable);
+    }
+
+    /// Los códigos legacy inseguros caen a «en» pero sí se cachean (la fila
+    /// existe): sin ello, el camino caliente reconsultaría BD y el aviso se
+    /// registraría en cada petición hasta que el admin corrija el código.
+    #[test]
+    fn legacy_unsafe_code_falls_back_but_is_cacheable() {
+        let (resolved, cacheable) = resolve_default_locale(Some("es; drop".to_string()));
+        assert_eq!(resolved, "en");
+        assert!(cacheable);
+    }
 }
