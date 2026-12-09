@@ -22,13 +22,16 @@ export type {
 
 /**
  * Root de las rutas de tienda: resuelve el tema del canal (`channels.theme`,
- * expuesto por /api/core/context), lo carga —el tema `default` es eager y
- * renderiza sin chunk extra— y lo provee al árbol vía contexto.
+ * expuesto por /api/core/context, con el último conocido persistido como hint
+ * de primer render, #61), lo carga —el tema `default` es eager y renderiza
+ * sin chunk extra— y lo provee al árbol vía contexto.
  */
 export default function ShopThemeRoot() {
   const code = useChannelThemeCode();
   // El tema default (y cualquier cadena eager) resuelve sync: primer render
-  // sin flash ni roundtrip extra (#39).
+  // sin flash ni roundtrip extra (#39). Con un tema lazy del canal (cacheado
+  // o no) el primer frame es RouteSkeleton mientras baja su chunk (#61):
+  // nunca el tema default.
   const [definition, setDefinition] = useState<ThemeDefinition | null>(() => resolveSync(code));
   const [loadingCode, setLoadingCode] = useState<string | null>(null);
 

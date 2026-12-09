@@ -57,6 +57,50 @@ function writeBrandCache(brand: ShopBrand): void {
   }
 }
 
+const CHANNEL_THEME_CACHE_KEY = 'shop_channel_theme';
+
+/** La clave incluye el host porque el backend resuelve el canal por `Host`;
+ *  así el hint de un canal no se pinta al abrir otro en el mismo navegador. */
+function channelThemeCacheKey(): string {
+  try {
+    return `${CHANNEL_THEME_CACHE_KEY}:${window.location.host}`;
+  } catch {
+    return `${CHANNEL_THEME_CACHE_KEY}:unknown`;
+  }
+}
+
+/** Tema del canal cacheado para resolver el primer render antes de que
+ *  responda /core/context (#61): evita el flash default→tema del canal. */
+function readChannelThemeCache(): string | null {
+  try {
+    const raw = localStorage.getItem(channelThemeCacheKey());
+    return typeof raw === 'string' && raw.trim() ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeChannelThemeCache(theme: unknown): void {
+  try {
+    const key = channelThemeCacheKey();
+    // Se persiste el código RAW del backend y se normaliza al leerlo
+    // (resolveThemeCode): un despliegue que registre el tema más tarde
+    // adopta la caché existente sin migración.
+    if (typeof theme === 'string' && theme.trim()) {
+      localStorage.setItem(key, theme);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
+
+/** Último tema conocido del canal (leído una vez al arrancar la SPA). Con
+ *  contexto cargado manda el contexto; este valor solo cubre el primer
+ *  render y la visita siguiente a un cambio de tema lo corrige. */
+export const channelThemeHint: string | null = readChannelThemeCache();
+
 interface ShopState {
   context: ShopContext | null;
   brand: ShopBrand | null;
@@ -80,6 +124,7 @@ export const useShop = create<ShopState>((set) => ({
         favicon: normalizeAsset(context?.channel?.favicon),
       };
       writeBrandCache(brand);
+      writeChannelThemeCache(context?.channel?.theme);
       set({ context, brand, loading: false });
     } catch {
       set({ loading: false });
