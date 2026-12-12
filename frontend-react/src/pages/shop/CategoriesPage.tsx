@@ -26,10 +26,16 @@ export default function CategoriesPage() {
   }, [reload]);
 
   // Criterio ya usado en los listados (#42): una categoría sin traducción del
-  // nombre en el locale activo se omite en vez de pintar un botón vacío.
-  const roots = categories.filter((category) => category.name);
-  const total = roots.reduce(
-    (sum, category) => sum + 1 + (category.children?.filter((child) => child.name).length ?? 0),
+  // nombre en el locale activo no pinta botón propio. Una raíz sin nombre se
+  // conserva si tiene hijas traducidas (review PR #73): descartarla entera
+  // escondería descendientes visibles.
+  const roots = categories.map((category) => ({
+    ...category,
+    children: (category.children ?? []).filter((child) => child.name),
+  }));
+  const visible = roots.filter((category) => category.name || category.children.length > 0);
+  const total = visible.reduce(
+    (sum, category) => sum + (category.name ? 1 : 0) + category.children.length,
     0,
   );
 
@@ -54,34 +60,33 @@ export default function CategoriesPage() {
             ))}
           </div>
         </div>
-      ) : roots.length === 0 ? (
+      ) : visible.length === 0 ? (
         <div className="listing-empty">
           <h2 className="shop-subheading">{t('No categories yet.')}</h2>
           <p className="shop-muted">{t('Once the store has categories they will show up here.')}</p>
         </div>
       ) : (
-        roots.map((category) => {
-          const children = (category.children ?? []).filter((child) => child.name);
-          return (
-            <section className="shop-cat-group" key={category.id}>
-              <div className="shop-cat-row">
+        visible.map((category) => (
+          <section className="shop-cat-group" key={category.id}>
+            <div className="shop-cat-row">
+              {category.name && (
                 <Link to={`/category/${category.id}`} className="shop-cat-parent">
                   <img src={mediaUrl(category.banner_url) || fallbackImage} alt="" loading="lazy" />
                   <span>{category.name}</span>
                 </Link>
-                {children.length > 0 && (
-                  <div className="shop-cat-chips">
-                    {children.map((child) => (
-                      <Link key={child.id} to={`/category/${child.id}`} className="shop-cat-chip">
-                        {child.name}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          );
-        })
+              )}
+              {category.children.length > 0 && (
+                <div className="shop-cat-chips">
+                  {category.children.map((child) => (
+                    <Link key={child.id} to={`/category/${child.id}`} className="shop-cat-chip">
+                      {child.name}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        ))
       )}
     </div>
   );
