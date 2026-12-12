@@ -5,7 +5,7 @@ import { shopQuery } from '../../store';
 import { useShopReload } from '../../lib/hooks';
 import { useThemeComponents } from '../context';
 import { t } from '../../i18n';
-import type { ProductCard as ProductCardModel } from '../../types';
+import type { ProductCard as ProductCardModel, Category } from '../../types';
 
 interface AttributeOption {
   id: number;
@@ -28,6 +28,56 @@ interface Props {
   categoryId?: number;
   search?: string;
   eyebrow?: string;
+}
+
+/** Nodo aplanado del árbol para el grupo «Categories» del lateral (#74):
+    solo categorías con nombre traducido (criterio #42), con su profundidad
+    para indentar jerárquicamente. */
+interface CategoryNode {
+  id: number;
+  name: string;
+  depth: number;
+}
+
+/** Poda el árbol como en la página /categories (#72): una rama sin ninguna
+    categoría con nombre visible se descarta; los nombres son obligatorios
+    para pintar checkbox pero los intermedios sin nombre no ocultan a sus
+    hijas. */
+function pruneCategories(category: Category): Category | null {
+  const children = (category.children ?? [])
+    .map(pruneCategories)
+    .filter((child): child is Category => child !== null);
+  if (!category.name && children.length === 0) return null;
+  return { ...category, children };
+}
+
+function flattenCategories(categories: Category[], depth: number, into: CategoryNode[]) {
+  categories.forEach((category) => {
+    if (category.name) into.push({ id: category.id, name: category.name, depth });
+    flattenCategories(category.children ?? [], depth + 1, into);
+  });
+}
+
+/** Descendientes (en cualquier profundidad) de las categorías marcadas:
+    marcar una categoría filtra «todo lo que cuelga de aquí», coherente con
+    la navegación por categorías; el backend recibe la lista plana final. */
+function withDescendants(selected: number[], categories: Category[]): number[] {
+  const result = new Set(selected);
+  const walk = (nodes: Category[]) => {
+    nodes.forEach((node) => {
+      if (result.has(node.id)) {
+        const collect = (children: Category[]) =>
+          children.forEach((child) => {
+            result.add(child.id);
+            collect(child.children ?? []);
+          });
+        collect(node.children ?? []);
+      }
+      walk(node.children ?? []);
+    });
+  };
+  walk(categories);
+  return [...result];
 }
 
 const SORTS = [
@@ -56,6 +106,13 @@ export default function ProductListing({ title, description, categoryId, search,
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [attributes, setAttributes] = useState<Attribute[]>([]);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
+  const [selectedCategories, setSelectedCategories] = useState<number[]>([]);
+  const [categoryTree, setCategoryTree] = useState<Category[]>([]);
+  const categoryNodes = useMemo(() => {
+    const nodes: CategoryNode[] = [];
+    flattenCategories(categoryTree, 0, nodes);
+    return nodes;
+  }, [categoryTree]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [priceMin, setPriceMin] = useState('');
   const [priceMax, setPriceMax] = useState('');
@@ -65,10 +122,34 @@ export default function ProductListing({ title, description, categoryId, search,
   useEffect(() => {
     setPage(1);
     setSelected({});
+    setSelectedCategories([]);
     setAppliedPrice({ min: '', max: '' });
     setPriceMin('');
     setPriceMax('');
   }, [categoryId, search]);
+
+  // Árbol de categorías del canal para el grupo «Categories» (#74). Solo se
+  // carga en el listado general (/products): en la página de categoría ya se
+  // filtra por esa categoría y el grupo no se muestra.
+  useEffect(() => {
+    if (categoryId) return;
+    let cancelled = false;
+    api
+      .get(`categories/tree${shopQuery()}`)
+      .then((data) => {
+        if (cancelled) return;
+        const pruned = (Array.isArray(data) ? data : [])
+          .map(pruneCategories)
+          .filter((category): category is Category => category !== null);
+        setCategoryTree(pruned);
+      })
+      .catch(() => {
+        if (!cancelled) setCategoryTree([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reload, categoryId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,7 +189,12 @@ export default function ProductListing({ title, description, categoryId, search,
       page,
       per_page: 12,
     };
-    if (categoryId) params.category_id = categoryId;
+    if (categoryId) {
+      params.category_id = categoryId;
+    } else if (selectedCategories.length) {
+      // Multi-check de categorías (#74): cada marcada incluye a sus hijas.
+      params.category_id = withDescendants(selectedCategories, categoryTree).join(',');
+    }
     if (search) params.query = search;
     if (appliedPrice.min) params.price_min = appliedPrice.min;
     if (appliedPrice.max) params.price_max = appliedPrice.max;
@@ -124,7 +210,7 @@ export default function ProductListing({ title, description, categoryId, search,
       })
       .catch(() => setProducts([]))
       .finally(() => setLoading(false));
-  }, [reload, categoryId, search, sort, page, appliedPrice, selected]);
+  }, [reload, categoryId, search, sort, page, appliedPrice, selected, selectedCategories, categoryTree]);
 
   const loadOptions = async (attribute: Attribute) => {
     try {
@@ -147,8 +233,14 @@ export default function ProductListing({ title, description, categoryId, search,
     setPage(1);
   };
 
+  const toggleCategory = (id: number) => {
+    setSelectedCategories((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
+    setPage(1);
+  };
+
   const clearFilters = () => {
     setSelected({});
+    setSelectedCategories([]);
     setAppliedPrice({ min: '', max: '' });
     setPriceMin('');
     setPriceMax('');
@@ -156,8 +248,11 @@ export default function ProductListing({ title, description, categoryId, search,
   };
 
   const activeFilters = useMemo(
-    () => Object.values(selected).reduce((total, values) => total + values.length, 0) + (appliedPrice.min || appliedPrice.max ? 1 : 0),
-    [selected, appliedPrice],
+    () =>
+      Object.values(selected).reduce((total, values) => total + values.length, 0) +
+      selectedCategories.length +
+      (appliedPrice.min || appliedPrice.max ? 1 : 0),
+    [selected, selectedCategories, appliedPrice],
   );
 
   const pages = useMemo(() => {
@@ -181,6 +276,31 @@ export default function ProductListing({ title, description, categoryId, search,
           </button>
         )}
       </div>
+
+      {/* Grupo «Categories» (#74): checkboxes multi-selección del árbol del
+          canal. En la página de categoría no se muestra (ya se filtra por
+          esa categoría). */}
+      {!categoryId && categoryNodes.length > 0 && (
+        <div className="shop-filter-group">
+          <p className="shop-filter-title">{t('Categories')}</p>
+          <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+            {categoryNodes.map((node) => (
+              <label
+                className="filter-check"
+                key={node.id}
+                style={node.depth > 0 ? { paddingLeft: node.depth * 16 } : undefined}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedCategories.includes(node.id)}
+                  onChange={() => toggleCategory(node.id)}
+                />
+                <span>{t(node.name)}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="shop-filter-group">
         <p className="shop-filter-title">{t('Price')}</p>

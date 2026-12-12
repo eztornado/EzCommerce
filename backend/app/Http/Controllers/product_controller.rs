@@ -19,8 +19,9 @@ use crate::support::response::{message, resource, validation_error};
 pub struct ProductController;
 
 /// Builds the listing query from query params:
-/// `query, category_id (alias category), sort, price_min, price_max,
-/// limit/page/per_page, <attribute_code>=value`.
+/// `query, category_id (alias category; one id or a comma-separated list,
+/// #74), sort, price_min, price_max, limit/page/per_page,
+/// <attribute_code>=value`.
 async fn listing(
     query: &HashMap<String, String>,
     locale_code: Option<&str>,
@@ -150,15 +151,26 @@ async fn listing(
         }
     }
 
-    let category_id = query
+    // Filtro de categorías (#74): `category_id` acepta UNA categoría o una
+    // lista separada por comas (`category_id=1,2,3`) para el multi-check del
+    // storefront. El valor único (`/category/:id`) sigue funcionando igual.
+    let category_ids: Vec<i64> = query
         .get("category_id")
         .or_else(|| query.get("category"))
-        .and_then(|c| c.parse::<i64>().ok());
-    if let Some(category_id) = category_id {
-        where_clauses.push(
-            "`pf`.`product_id` IN (SELECT `product_id` FROM `product_categories` WHERE `category_id` = ?)".into(),
-        );
-        binds.push(Value::from(category_id));
+        .map(|raw| {
+            raw.split(',')
+                .filter_map(|id| id.trim().parse::<i64>().ok())
+                .collect::<Vec<i64>>()
+        })
+        .unwrap_or_default();
+    if !category_ids.is_empty() {
+        let placeholders = vec!["?"; category_ids.len()].join(",");
+        where_clauses.push(format!(
+            "`pf`.`product_id` IN (SELECT `product_id` FROM `product_categories` WHERE `category_id` IN ({placeholders}))"
+        ));
+        for id in category_ids {
+            binds.push(Value::from(id));
+        }
     }
 
     if let Some(min) = query.get("price_min").and_then(|p| p.parse::<f64>().ok()) {
