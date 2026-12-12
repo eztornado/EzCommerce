@@ -8,6 +8,26 @@ import { mediaUrl } from '../../lib/format';
 import { t } from '../../i18n';
 import type { Category } from '../../types';
 
+/** Poda el árbol (review PR #73): un nodo es visible si tiene nombre en el
+    locale activo o si alguna de sus descendientes lo tiene (#42); una rama
+    sin ningún nombre visible se descarta. Devuelve null si la rama entera
+    carece de categorías pintables. */
+function prune(category: Category): Category | null {
+  const children = (category.children ?? [])
+    .map(prune)
+    .filter((child): child is Category => child !== null);
+  if (!category.name && children.length === 0) return null;
+  return { ...category, children };
+}
+
+/** Descendientes con nombre de una rama ya podada, en cualquier profundidad
+    y en orden depth-first (review PR #73: `tree_from` anida hijos en todos
+    los niveles y una página de «todas las categorías» no puede truncar
+    niveles; se aplanan como chips tras el botón de la raíz). */
+function namedDescendants(category: Category): Category[] {
+  return (category.children ?? []).flatMap((child) => [child, ...namedDescendants(child)]);
+}
+
 /** Pantalla /categories (#72): vistazo rápido de todas las categorías de la
     tienda como botones. El árbol visible lo aporta `GET /api/categories/tree`
     (status=1, localizado por el canal). */
@@ -26,16 +46,14 @@ export default function CategoriesPage() {
   }, [reload]);
 
   // Criterio ya usado en los listados (#42): una categoría sin traducción del
-  // nombre en el locale activo no pinta botón propio. Una raíz sin nombre se
-  // conserva si tiene hijas traducidas (review PR #73): descartarla entera
-  // escondería descendientes visibles.
-  const roots = categories.map((category) => ({
-    ...category,
-    children: (category.children ?? []).filter((child) => child.name),
-  }));
-  const visible = roots.filter((category) => category.name || category.children.length > 0);
+  // nombre en el locale activo no pinta botón propio; una rama se conserva si
+  // tiene algún descendiente con nombre (reviews PR #73), y el contador y los
+  // chips cubren toda la profundidad del árbol.
+  const visible = categories
+    .map(prune)
+    .filter((category): category is Category => category !== null);
   const total = visible.reduce(
-    (sum, category) => sum + (category.name ? 1 : 0) + category.children.length,
+    (sum, category) => sum + (category.name ? 1 : 0) + namedDescendants(category).filter((child) => child.name).length,
     0,
   );
 
@@ -66,27 +84,30 @@ export default function CategoriesPage() {
           <p className="shop-muted">{t('Once the store has categories they will show up here.')}</p>
         </div>
       ) : (
-        visible.map((category) => (
-          <section className="shop-cat-group" key={category.id}>
-            <div className="shop-cat-row">
-              {category.name && (
-                <Link to={`/category/${category.id}`} className="shop-cat-parent">
-                  <img src={mediaUrl(category.banner_url) || fallbackImage} alt="" loading="lazy" />
-                  <span>{category.name}</span>
-                </Link>
-              )}
-              {category.children.length > 0 && (
-                <div className="shop-cat-chips">
-                  {category.children.map((child) => (
-                    <Link key={child.id} to={`/category/${child.id}`} className="shop-cat-chip">
-                      {child.name}
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-        ))
+        visible.map((category) => {
+          const chips = namedDescendants(category).filter((child) => child.name);
+          return (
+            <section className="shop-cat-group" key={category.id}>
+              <div className="shop-cat-row">
+                {category.name && (
+                  <Link to={`/category/${category.id}`} className="shop-cat-parent">
+                    <img src={mediaUrl(category.banner_url) || fallbackImage} alt="" loading="lazy" />
+                    <span>{category.name}</span>
+                  </Link>
+                )}
+                {chips.length > 0 && (
+                  <div className="shop-cat-chips">
+                    {chips.map((child) => (
+                      <Link key={child.id} to={`/category/${child.id}`} className="shop-cat-chip">
+                        {child.name}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          );
+        })
       )}
     </div>
   );
