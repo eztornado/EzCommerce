@@ -12,6 +12,7 @@ import HomePage from './pages/shop/HomePage';
 // Rutas secundarias y todo el panel se cargan bajo demanda: el storefront
 // inicial solo descarga lo necesario para el home.
 const CategoryPage = lazy(() => import('./pages/shop/CategoryPage'));
+const ShopCategoriesPage = lazy(() => import('./pages/shop/CategoriesPage'));
 const SearchPage = lazy(() => import('./pages/shop/SearchPage'));
 const ProductPage = lazy(() => import('./pages/shop/ProductPage'));
 const CartPage = lazy(() => import('./pages/shop/CartPage'));
@@ -163,6 +164,7 @@ export default function App() {
     const start = () => {
       const run = () => {
         void import('./pages/shop/CategoryPage');
+        void import('./pages/shop/CategoriesPage');
         void import('./pages/shop/SearchPage');
         void import('./pages/shop/ProductPage');
         void import('./pages/shop/CartPage');
@@ -200,6 +202,7 @@ export default function App() {
           <Route index element={<HomePage />} />
           <Route path="/products" element={<SearchPage />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/categories" element={<ShopCategoriesPage />} />
           <Route path="/category/:id" element={<CategoryPage />} />
           <Route path="/product/:key" element={<ProductPage />} />
           <Route path="/cart" element={<CartPage />} />
