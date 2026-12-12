@@ -80,6 +80,14 @@ function withDescendants(selected: number[], categories: Category[]): number[] {
   return [...result];
 }
 
+/** Cache del árbol SIN podar por consulta de tienda (locale/moneda): el
+    endpoint construye el árbol con una consulta por nodo (N+1 en el
+    backend) y el listado lo pedía en cada montaje y cada reload (review
+    PR #76). changeLocale/changeCurrency disparan shop-reload y cambian la
+    clave, así que el cacheío se refresca solo al cambiar de idioma; un
+    fallo de red NO se cachea para reintentar en el siguiente montaje. */
+let categoryTreeCache: Record<string, Category[]> = {};
+
 const SORTS = [
   { value: 'newest', label: 'Newest first' },
   { value: 'price_asc', label: 'Price: low to high' },
@@ -107,10 +115,17 @@ export default function ProductListing({ title, description, categoryId, search,
   const [attributes, setAttributes] = useState<Attribute[]>([]);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [selectedCategories, setSelectedCategories] = useState<number[]>([]);
+  // Árbol SIN podar (review PR #76): la expansión de descendientes de
+  // withDescendants necesita también las categorías sin nombre traducido
+  // (productos pueden colgar solo de ellas); la poda solo afecta a qué
+  // checkboxes se pintan.
   const [categoryTree, setCategoryTree] = useState<Category[]>([]);
   const categoryNodes = useMemo(() => {
+    const pruned = categoryTree
+      .map(pruneCategories)
+      .filter((category): category is Category => category !== null);
     const nodes: CategoryNode[] = [];
-    flattenCategories(categoryTree, 0, nodes);
+    flattenCategories(pruned, 0, nodes);
     return nodes;
   }, [categoryTree]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -130,18 +145,24 @@ export default function ProductListing({ title, description, categoryId, search,
 
   // Árbol de categorías del canal para el grupo «Categories» (#74). Solo se
   // carga en el listado general (/products): en la página de categoría ya se
-  // filtra por esa categoría y el grupo no se muestra.
+  // filtra por esa categoría y el grupo no se muestra. Con cache (review
+  // PR #76) un montaje o reload con la misma clave no golpea el endpoint.
   useEffect(() => {
     if (categoryId) return;
+    const cacheKey = shopQuery();
+    const cached = categoryTreeCache[cacheKey];
+    if (cached) {
+      setCategoryTree(cached);
+      return;
+    }
     let cancelled = false;
     api
-      .get(`categories/tree${shopQuery()}`)
+      .get(`categories/tree${cacheKey}`)
       .then((data) => {
         if (cancelled) return;
-        const pruned = (Array.isArray(data) ? data : [])
-          .map(pruneCategories)
-          .filter((category): category is Category => category !== null);
-        setCategoryTree(pruned);
+        const raw = Array.isArray(data) ? data : [];
+        categoryTreeCache[cacheKey] = raw;
+        setCategoryTree(raw);
       })
       .catch(() => {
         if (!cancelled) setCategoryTree([]);
