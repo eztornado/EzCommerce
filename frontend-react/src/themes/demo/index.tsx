@@ -154,6 +154,7 @@ function DemoLayout() {
             </Link>
             <Group gap="md" visibleFrom="sm">
               <NavLink to="/" className="demo-nav-link">{t('Home')}</NavLink>
+              <NavLink to="/categories" className="demo-nav-link">{t('Categories')}</NavLink>
               {categories.slice(0, 5).map((category) => (
                 <NavLink key={category.id} to={`/category/${category.id}`} className="demo-nav-link">
                   {category.name}
@@ -199,6 +200,7 @@ function DemoLayout() {
           <Group gap="lg">
             <UnstyledButton component={Link} to="/account">{t('My account')}</UnstyledButton>
             <UnstyledButton component={Link} to="/products">{t('All products')}</UnstyledButton>
+            <UnstyledButton component={Link} to="/categories">{t('All categories')}</UnstyledButton>
           </Group>
           <Text size="sm" c="dimmed" style={{ opacity: 0.7 }}>Tema demo · React Mantine</Text>
         </Container>

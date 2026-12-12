@@ -168,6 +168,9 @@ export default function ShopLayout() {
             <NavLink to="/" end className="shop-nav-link" data-active={location.pathname === '/'}>
               {t('Home')}
             </NavLink>
+            <NavLink to="/categories" className="shop-nav-link" data-active={location.pathname === '/categories'}>
+              {t('Categories')}
+            </NavLink>
             {categories.map((category) => (
               <NavLink
                 key={category.id}
@@ -276,6 +279,7 @@ export default function ShopLayout() {
         {mobileOpen && (
           <div className="shop-mobile-nav">
             <Link to="/">{t('Home')}</Link>
+            <Link to="/categories">{t('All categories')}</Link>
             {categories.map((category) => (
               <Link key={category.id} to={`/category/${category.id}`}>
                 {category.name}
@@ -311,6 +315,9 @@ export default function ShopLayout() {
                 </li>
                 <li>
                   <Link to="/search">{t('All products')}</Link>
+                </li>
+                <li>
+                  <Link to="/categories">{t('All categories')}</Link>
                 </li>
                 <li>
                   <Link to="/cart">{t('Shopping cart')}</Link>
