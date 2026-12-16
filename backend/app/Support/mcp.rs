@@ -3,8 +3,9 @@
 //! The transport is stateless JSON-RPC 2.0 over HTTP. Authentication reuses
 //! the regular admin JWT (`Authorization: Bearer <token>`).
 
-use larust_support::serde_json::{json, Value};
+use larust_support::serde_json::{json, Map, Value};
 
+use super::catalog_rules;
 use super::core;
 use super::db;
 use super::images;
@@ -333,6 +334,67 @@ pub fn tools() -> Value {
             }
         },
         {
+            "name": "create_cart_rule",
+            "title": "Create cart price rule",
+            "description": "Create a cart price rule (promotion/coupon). Required: name. Optional: status (1 active / 0 inactive), starts_from, ends_till (YYYY-MM-DD), coupon_type (1 no coupon / 2 coupon), coupon_code, condition_type, conditions (object), action_type (by_percent|by_fixed|buy_x_get_y), discount_amount, sort. Channels and customer groups default to all.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "status": { "type": "integer", "enum": [0, 1] },
+                    "starts_from": { "type": "string" },
+                    "ends_till": { "type": "string" },
+                    "coupon_type": { "type": "integer", "enum": [1, 2] },
+                    "coupon_code": { "type": "string" },
+                    "use_auto_generation": { "type": "integer", "enum": [0, 1] },
+                    "condition_type": { "type": "integer" },
+                    "conditions": { "type": "object" },
+                    "action_type": { "type": "string" },
+                    "discount_amount": { "type": "number" },
+                    "sort": { "type": "integer" }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "update_cart_rule",
+            "title": "Update cart price rule",
+            "description": "Update an EXISTING cart price rule with a partial payload: only the provided fields change (unknown fields are rejected). Typical use: deactivate a rule (status 0), set ends_till, change discount_amount or action_type. If coupon_code arrives and coupon_type is 2, the primary coupon is replaced.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "rule_id": { "type": "integer" },
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "status": { "type": "integer", "enum": [0, 1] },
+                    "starts_from": { "type": "string" },
+                    "ends_till": { "type": "string" },
+                    "coupon_type": { "type": "integer", "enum": [1, 2] },
+                    "coupon_code": { "type": "string" },
+                    "condition_type": { "type": "integer" },
+                    "conditions": { "type": "object" },
+                    "action_type": { "type": "string" },
+                    "discount_amount": { "type": "number" },
+                    "sort": { "type": "integer" }
+                },
+                "required": ["rule_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "delete_cart_rule",
+            "title": "Delete cart price rule",
+            "description": "Permanently delete a cart price rule and its coupons/pivots. Destructive: confirm with the administrator before calling.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "rule_id": { "type": "integer" } },
+                "required": ["rule_id"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "list_catalog_rules",
             "title": "List catalog price rules",
             "description": "List catalog price rules with status, discount and active window.",
@@ -342,6 +404,62 @@ pub fn tools() -> Value {
             "name": "get_catalog_rule",
             "title": "Get catalog price rule",
             "description": "Return one catalog rule with its channels and the products it has been applied to.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "rule_id": { "type": "integer" } },
+                "required": ["rule_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "create_catalog_rule",
+            "title": "Create catalog price rule",
+            "description": "Create a catalog price rule (storefront price discount). Required: name. Optional: status (1 active / 0 inactive), starts_from, ends_till, condition_type, conditions (object), action_type (by_percent|by_fixed|to_percent|to_fixed), discount_amount, sort. Catalog prices are reindexed after the change.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "status": { "type": "integer", "enum": [0, 1] },
+                    "starts_from": { "type": "string" },
+                    "ends_till": { "type": "string" },
+                    "condition_type": { "type": "integer" },
+                    "conditions": { "type": "object" },
+                    "action_type": { "type": "string" },
+                    "discount_amount": { "type": "number" },
+                    "sort": { "type": "integer" }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "update_catalog_rule",
+            "title": "Update catalog price rule",
+            "description": "Update an EXISTING catalog price rule with a partial payload: only the provided fields change (unknown fields are rejected). Typical use: deactivate a rule (status 0), set ends_till, change discount_amount. Catalog prices are reindexed after the change.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "rule_id": { "type": "integer" },
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "status": { "type": "integer", "enum": [0, 1] },
+                    "starts_from": { "type": "string" },
+                    "ends_till": { "type": "string" },
+                    "condition_type": { "type": "integer" },
+                    "conditions": { "type": "object" },
+                    "action_type": { "type": "string" },
+                    "discount_amount": { "type": "number" },
+                    "sort": { "type": "integer" }
+                },
+                "required": ["rule_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "delete_catalog_rule",
+            "title": "Delete catalog price rule",
+            "description": "Permanently delete a catalog price rule and reindex catalog prices. Destructive: confirm with the administrator before calling.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "rule_id": { "type": "integer" } },
@@ -1564,8 +1682,14 @@ pub async fn call_tool(name: &str, args: &Value, admin_id: i64) -> ApiResult<Val
         "get_shipment" => get_shipment(arg_i64(args, "shipment_id", 0)).await,
         "list_cart_rules" => list_cart_rules().await,
         "get_cart_rule" => get_cart_rule(arg_i64(args, "rule_id", 0)).await,
+        "create_cart_rule" => create_cart_rule(args).await,
+        "update_cart_rule" => update_cart_rule(args).await,
+        "delete_cart_rule" => delete_cart_rule(arg_i64(args, "rule_id", 0)).await,
         "list_catalog_rules" => list_catalog_rules().await,
         "get_catalog_rule" => get_catalog_rule(arg_i64(args, "rule_id", 0)).await,
+        "create_catalog_rule" => create_catalog_rule(args).await,
+        "update_catalog_rule" => update_catalog_rule(args).await,
+        "delete_catalog_rule" => delete_catalog_rule(arg_i64(args, "rule_id", 0)).await,
         "list_cms_pages" => list_cms_pages(args).await,
         "get_cms_page" => get_cms_page(arg_i64(args, "page_id", 0)).await,
         "list_channels" => list_channels(args).await,
@@ -2231,4 +2355,289 @@ pub async fn call_public_tool(name: &str, args: &Value, ctx: &PublicContext) -> 
         "get_site_guide" => Ok(public_site_guide(ctx)),
         other => Err(ApiError::bad_request(format!("Unknown public MCP tool: {other}"))),
     }
+}
+
+// ----------------------------------------------------------------------
+// Escritura de reglas de precio (issue #85): el agente y el MCP admin
+// obtienen CRUD completo sobre cart/catalog rules con la MISMA lógica que
+// los controllers HTTP (pivotes por defecto, cupón primario y reindexado
+// de precios del catálogo). Update con WHITELIST de columnas.
+// ----------------------------------------------------------------------
+
+use crate::controllers::admin_cart_rule_controller::{save_pivots, save_primary_coupon};
+
+const CART_RULE_FIELDS: &[&str] = &[
+    "name",
+    "description",
+    "starts_from",
+    "ends_till",
+    "status",
+    "coupon_type",
+    "use_auto_generation",
+    "usage_per_customer",
+    "uses_per_coupon",
+    "condition_type",
+    "conditions",
+    "end_other_rules",
+    "action_type",
+    "discount_amount",
+    "discount_quantity",
+    "discount_step",
+    "apply_to_shipping",
+    "free_shipping",
+];
+
+const CATALOG_RULE_FIELDS: &[&str] = &[
+    "name",
+    "description",
+    "starts_from",
+    "ends_till",
+    "status",
+    "condition_type",
+    "conditions",
+    "action_type",
+    "discount_amount",
+    "sort_order",
+];
+
+/// Fila con solo los campos permitidos presentes en `args` (review #85:
+/// nunca pasa el body crudo a SQL).
+fn whitelisted_row(args: &Value, fields: &[&str]) -> Map<String, Value> {
+    let mut row = Map::new();
+    for field in fields {
+        if let Some(value) = args.get(*field) {
+            if !value.is_null() {
+                row.insert((*field).to_string(), value.clone());
+            }
+        }
+    }
+    row
+}
+
+async fn create_cart_rule(args: &Value) -> ApiResult<Value> {
+    let name = args["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| ApiError::unprocessable("The name field is required."))?;
+    let rule_id = db::insert(
+        "cart_rules",
+        &json!({
+            "name": name,
+            "description": args.get("description").cloned().unwrap_or(Value::Null),
+            "starts_from": args.get("starts_from").cloned().unwrap_or(Value::Null),
+            "ends_till": args.get("ends_till").cloned().unwrap_or(Value::Null),
+            "status": args["status"].as_i64().unwrap_or(1),
+            "coupon_type": args["coupon_type"].as_i64().unwrap_or(1),
+            "use_auto_generation": args["use_auto_generation"].as_i64().unwrap_or(0),
+            "usage_per_customer": args.get("usage_per_customer").cloned().unwrap_or(Value::Null),
+            "uses_per_coupon": args.get("uses_per_coupon").cloned().unwrap_or(Value::Null),
+            "times_used": 0,
+            "condition_type": args["condition_type"].as_i64().unwrap_or(1),
+            "conditions": args.get("conditions").cloned().unwrap_or(Value::Null),
+            "end_other_rules": 0,
+            "action_type": args["action_type"].as_str().unwrap_or("by_percent"),
+            "discount_amount": args["discount_amount"].as_f64().unwrap_or(0.0),
+            "discount_quantity": 1,
+            "discount_step": 1,
+            "apply_to_shipping": 0,
+            "free_shipping": 0,
+            "sort_order": args["sort"].as_i64().unwrap_or(0),
+            "created_at": db::now_db(),
+            "updated_at": db::now_db(),
+        }),
+    )
+    .await?;
+    save_pivots(rule_id, args).await;
+    save_primary_coupon(rule_id, args).await;
+    Ok(json!({"id": rule_id, "created": true, "name": name}))
+}
+
+async fn update_cart_rule(args: &Value) -> ApiResult<Value> {
+    let rule_id = arg_i64(args, "rule_id", 0);
+    let existing = db::find_by_id("cart_rules", rule_id).await?;
+    let Some(existing_row) = existing else {
+        return Err(ApiError::not_found("Cart rule not found."));
+    };
+    let mut row = whitelisted_row(args, CART_RULE_FIELDS);
+    // El schema expone `sort`; la columna es `sort_order` (review PR #86).
+    if let Some(sort) = args.get("sort") {
+        if !sort.is_null() {
+            row.insert("sort_order".into(), sort.clone());
+        }
+    }
+    // Estado efectivo para el cupón: fila existente + campos enviados.
+    // `save_primary_coupon` decide con `coupon_type` del body, así que el
+    // tipo debe resolverse combinando payload y fila existente — si la regla
+    // ya era coupon_type=2 y solo llega coupon_code, el cupón SÍ se
+    // sustituye (review PR #86).
+    let mut effective = existing_row.clone();
+    for (key, value) in &row {
+        effective.insert(key.clone(), value.clone());
+    }
+    for field in [
+        "coupon_code",
+        "coupon_type",
+        "use_auto_generation",
+        "uses_per_coupon",
+        "usage_per_customer",
+        "ends_till",
+    ] {
+        if let Some(value) = args.get(field) {
+            effective.insert(field.to_string(), value.clone());
+        }
+    }
+    let touches_coupon = ["coupon_code", "coupon_type", "use_auto_generation"]
+        .iter()
+        .any(|field| args.get(*field).is_some());
+    // Un payload de solo cupón es válido: no toca columnas de cart_rules.
+    if row.is_empty() && !touches_coupon {
+        return Err(ApiError::unprocessable(
+            "Provide at least one updatable field.",
+        ));
+    }
+    if !row.is_empty() {
+        row.insert("updated_at".into(), json!(db::now_db()));
+        db::update("cart_rules", rule_id, &row).await?;
+    }
+    // Pivotes SOLO si el payload trae segmentación: save_pivots borra y
+    // recrea con defaults, así que incondicional reseteaba canales/grupos
+    // en cada actualización parcial (review PR #86).
+    if args.get("channels").is_some() || args.get("customer_groups").is_some() {
+        save_pivots(rule_id, args).await;
+    }
+    if touches_coupon {
+        save_primary_coupon(rule_id, &Value::Object(effective)).await;
+    }
+    let mut fields: Vec<String> = row.keys().cloned().collect();
+    if touches_coupon {
+        fields.push("coupon".into());
+    }
+    Ok(json!({"rule_id": rule_id, "updated": true, "fields": fields}))
+}
+
+async fn delete_cart_rule(rule_id: i64) -> ApiResult<Value> {
+    let existing = db::find_by_id("cart_rules", rule_id).await?;
+    if existing.is_none() {
+        return Err(ApiError::not_found("Cart rule not found."));
+    }
+    // La fila raíz se borra PRIMERO y los errores se PROPAGAN: si el DELETE
+    // raíz fallara, la regla no quedaría viva sin sus cupones/pivotes
+    // (review PR #86). El cascade por FK no se aplica en sqlite, por eso la
+    // limpieza de dependientes es explícita.
+    db::delete("cart_rules", rule_id).await?;
+    for table in [
+        "cart_rule_translations",
+        "cart_rule_coupons",
+        "cart_rule_channels",
+        "cart_rule_customer_groups",
+        "cart_rule_customers",
+    ] {
+        db::execute(
+            &format!("DELETE FROM `{table}` WHERE `cart_rule_id` = ?"),
+            &[Value::from(rule_id)],
+        )
+        .await?;
+    }
+    Ok(json!({"rule_id": rule_id, "deleted": true}))
+}
+
+async fn create_catalog_rule(args: &Value) -> ApiResult<Value> {
+    let name = args["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| ApiError::unprocessable("The name field is required."))?;
+    let rule_id = db::insert(
+        "catalog_rules",
+        &json!({
+            "name": name,
+            "description": args.get("description").cloned().unwrap_or(Value::Null),
+            "starts_from": args.get("starts_from").cloned().unwrap_or(Value::Null),
+            "ends_till": args.get("ends_till").cloned().unwrap_or(Value::Null),
+            "status": args["status"].as_i64().unwrap_or(1),
+            "condition_type": args["condition_type"].as_i64().unwrap_or(1),
+            "conditions": args.get("conditions").cloned().unwrap_or(Value::Null),
+            "action_type": args["action_type"].as_str().unwrap_or("by_percent"),
+            "discount_amount": args["discount_amount"].as_f64().unwrap_or(0.0),
+            "sort_order": args["sort"].as_i64().unwrap_or(0),
+            "created_at": db::now_db(),
+            "updated_at": db::now_db(),
+        }),
+    )
+    .await?;
+    catalog_rules::save_pivots(rule_id, args).await;
+    catalog_rules::reindex_all().await?;
+    Ok(json!({"id": rule_id, "created": true, "name": name}))
+}
+
+async fn update_catalog_rule(args: &Value) -> ApiResult<Value> {
+    let rule_id = arg_i64(args, "rule_id", 0);
+    let existing = db::find_by_id("catalog_rules", rule_id).await?;
+    if existing.is_none() {
+        return Err(ApiError::not_found("Catalog rule not found."));
+    }
+    let mut row = whitelisted_row(args, CATALOG_RULE_FIELDS);
+    // El schema expone `sort` por coherencia con el panel; la columna es sort_order.
+    if let Some(sort) = args.get("sort") {
+        if !sort.is_null() {
+            row.insert("sort_order".into(), sort.clone());
+        }
+    }
+    if row.is_empty() {
+        return Err(ApiError::unprocessable("Provide at least one updatable field."));
+    }
+    row.insert("updated_at".into(), json!(db::now_db()));
+    db::update("catalog_rules", rule_id, &row).await?;
+    let touches_pivots = args
+        .as_object()
+        .map(|object| {
+            object
+                .keys()
+                .any(|key| key == "channels" || key == "customer_groups")
+        })
+        .unwrap_or(false);
+    catalog_rules::save_pivots(rule_id, args).await;
+    // Reindex solo cuando cambian campos que afectan al precio, y con el
+    // error propagado (review PR #86).
+    let price_fields = [
+        "status",
+        "condition_type",
+        "conditions",
+        "action_type",
+        "discount_amount",
+        "starts_from",
+        "ends_till",
+        "sort_order",
+    ];
+    if price_fields.iter().any(|field| row.contains_key(*field)) || touches_pivots {
+        catalog_rules::reindex_all().await?;
+    }
+    Ok(json!({"rule_id": rule_id, "updated": true, "fields": row.keys().cloned().collect::<Vec<_>>()}))
+}
+
+async fn delete_catalog_rule(rule_id: i64) -> ApiResult<Value> {
+    let existing = db::find_by_id("catalog_rules", rule_id).await?;
+    if existing.is_none() {
+        return Err(ApiError::not_found("Catalog rule not found."));
+    }
+    // La fila raíz PRIMERO (errores propagados), luego dependientes y
+    // reindexado con error propagado: sin esto, un fallo dejaba o la regla
+    // desvalada o índices con el descuento de una regla borrada
+    // (review PR #86).
+    db::delete("catalog_rules", rule_id).await?;
+    for table in [
+        "catalog_rule_products",
+        "catalog_rule_product_prices",
+        "catalog_rule_channels",
+        "catalog_rule_customer_groups",
+    ] {
+        db::execute(
+            &format!("DELETE FROM `{table}` WHERE `catalog_rule_id` = ?"),
+            &[Value::from(rule_id)],
+        )
+        .await?;
+    }
+    catalog_rules::reindex_all().await?;
+    Ok(json!({"rule_id": rule_id, "deleted": true}))
 }
