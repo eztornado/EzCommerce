@@ -863,6 +863,22 @@ impl AdminSettingController {
         let Some(values) = body["values"].as_object() else {
             return validation_error(vec![("values".into(), "The values field is required.".into())]);
         };
+        // La conexión IA tiene su propio endpoint con validaciones y
+        // enmascarado (y write-only en la clave): no se escribe por aquí,
+        // o se podría alterar la clave sin invalidar el último test.
+        let ai_codes: Vec<&String> = values
+            .keys()
+            .filter(|code| code.starts_with("ai.llm."))
+            .collect();
+        if !ai_codes.is_empty() {
+            return validation_error(vec![(
+                "values".into(),
+                format!(
+                    "The AI connection must be saved through admin/settings/ai (rejected codes: {}).",
+                    ai_codes.iter().map(|code| code.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+            )]);
+        }
         for (code, value) in values {
             let value = match value {
                 Value::String(value) => value.clone(),
@@ -894,11 +910,20 @@ impl AdminSettingController {
         let _ = admin;
         let values = ai_values().await;
 
-        if body.get("api_format").is_none()
-            && body.get("base_url").is_none()
-            && body.get("model").is_none()
-        {
-            let enabled = body["enabled"].as_bool().unwrap_or(false);
+        // Modo «solo enabled» (toggle del panel): la única clave admitida en
+        // el body es `enabled`, booleano explícito. Cualquier otro body entra
+        // por el guardado completo con sus validaciones.
+        let is_toggle = body
+            .as_object()
+            .map(|object| object.len() == 1 && object.contains_key("enabled"))
+            .unwrap_or(false);
+        if is_toggle {
+            let Some(enabled) = body.get("enabled").and_then(Value::as_bool) else {
+                return validation_error(vec![(
+                    "enabled".into(),
+                    "The enabled field must be a boolean.".into(),
+                )]);
+            };
             let complete = ["api_format", "base_url", "api_key", "model"]
                 .iter()
                 .all(|name| {
@@ -1032,7 +1057,7 @@ impl AdminSettingController {
 
         let base = base_url.trim_end_matches('/');
         let started = std::time::Instant::now();
-        let client = AI_HTTP_CLIENT.get_or_init(reqwest::Client::new);
+        let client = ai_http_client();
         let request = match api_format.as_str() {
             "anthropic" => client
                 .post(format!("{base}/v1/messages"))
@@ -1063,7 +1088,7 @@ impl AdminSettingController {
                 } else if error.is_connect() {
                     format!("Could not connect to {base}. Check the base URL, DNS and network.")
                 } else {
-                    format!("Connection failed: {error}")
+                    format!("Connection failed: {}", redact_secret(&error.to_string(), &api_key))
                 };
                 return resource(json!({"ok": false, "error": hint}), Value::Null);
             }
@@ -1074,7 +1099,12 @@ impl AdminSettingController {
         if !status.is_success() {
             clear_ai_last_test().await;
             let code = status.as_u16();
-            let provider = provider_error_message(&body).unwrap_or_else(|| truncate(&body, 200));
+            // Los proveedores suelen hacer eco de la clave en sus errores
+            // ("Incorrect API key provided: sk-…"): nunca devolverla tal cual.
+            let provider = redact_secret(
+                provider_error_message(&body).unwrap_or_else(|| truncate(&body, 200)).as_str(),
+                &api_key,
+            );
             let hint = match code {
                 401 | 403 => format!("The API key was rejected (HTTP {code}). Check the API key. Provider: {provider}"),
                 404 => format!("Endpoint not found (HTTP 404). Check the base URL and the API format. Provider: {provider}"),
@@ -1091,7 +1121,7 @@ impl AdminSettingController {
         let Some(reply) = extract_reply(&parsed, api_format.as_str()).filter(|reply| !reply.is_empty()) else {
             clear_ai_last_test().await;
             return resource(
-                json!({"ok": false, "error": format!("Unexpected response shape from the provider: {}", truncate(&body, 200))}),
+                json!({"ok": false, "error": format!("Unexpected response shape from the provider: {}", redact_secret(&truncate(&body, 200), &api_key))}),
                 Value::Null,
             );
         };
@@ -1376,7 +1406,19 @@ async fn replace_tax_rate_pivots(category_id: i64, body: &Value) {
 const AI_TEST_PROMPT: &str = "Reply with exactly: OK";
 
 /// Cliente HTTP compartido de los tests de conexión (pool/TLS una sola vez).
+/// Sin redirects: un 302 hacia metadata invalidaría el bloqueo del host
+/// inicial y reenviaría el POST con la API key a otro destino.
 static AI_HTTP_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+
+fn ai_http_client() -> &'static reqwest::Client {
+    AI_HTTP_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
 
 /// Máscara de un secreto para respuestas HTTP (nunca en claro).
 fn ai_mask_key(key: &str) -> String {
@@ -1408,24 +1450,57 @@ fn ai_base_url_host(base_url: &str) -> String {
 
 fn is_loopback_host(host: &str) -> bool {
     let host = host.trim().trim_start_matches('[').trim_end_matches(']');
-    host.eq_ignore_ascii_case("localhost")
-        || host == "::1"
-        || host.starts_with("127.")
+    // Por IP parseada, nunca por prefijo textual: `127.0.0.1.evil.io` empieza
+    // por "127." y NO es loopback (hallazgo de la ronda 2 del PR #82).
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => v4.is_loopback(),
+        Ok(std::net::IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            // ::ffff:127.0.0.1 es la IPv4 de loopback disfrazada.
+            Some(v4) => v4.is_loopback(),
+            None => v6.is_loopback(),
+        },
+        _ => host.eq_ignore_ascii_case("localhost"),
+    }
+}
+
+/// Direcciones de metadata de cloud: IPv4 link-local 169.254.0.0/16,
+/// IPv6 link-local (fe80::/10), el endpoint fd00:ec2::254 de AWS, la misma
+/// IPv4 mapeada en IPv6 y el hostname de GCP. Sobre la IP parseada.
+fn is_metadata_host(host: &str) -> bool {
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if host.eq_ignore_ascii_case("metadata.google.internal") {
+        return true;
+    }
+    let metadata_v4 = |v4: std::net::Ipv4Addr| {
+        let octets = v4.octets();
+        octets[0] == 169 && octets[1] == 254
+    };
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => metadata_v4(v4),
+        Ok(std::net::IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            Some(v4) => metadata_v4(v4),
+            None => {
+                v6.segments()[0] & 0xfff0 == 0xfe80
+                    || (v6.segments()[0] == 0xfd00 && v6.segments()[1] == 0x0ec2)
+            }
+        },
+        _ => false,
+    }
 }
 
 /// `base_url` segura para enviar la API key: `https://` siempre; `http://`
-/// solo a loopback (Ollama/LM Studio/dev locales). Se bloquea además el
-/// rango link-local de metadata de cloud (169.254.0.0/16), corona clásica
-/// del SSRF, sin vedar las redes privadas legítimas de LLMs self-hosted.
+/// solo a loopback (Ollama/LM Studio/dev locales). Se bloquea además la
+/// metadata de cloud, corona clásica del SSRF, sin vedar las redes privadas
+/// legítimas de LLMs self-hosted.
 fn validate_ai_base_url(base_url: &str) -> Result<(), String> {
     if !base_url.starts_with("https://") && !base_url.starts_with("http://") {
         return Err(
-            "The base url must start with https:// (http:// is only allowed for localhost/127.0.0.1).".into(),
+            "The base url must start with https:// (http:// is only allowed for localhost/127.0.0.1/::1).".into(),
         );
     }
     let host = ai_base_url_host(base_url);
-    if host.starts_with("169.254.") || host.eq_ignore_ascii_case("metadata.google.internal") {
-        return Err("The base url must not point to a link-local metadata address.".into());
+    if is_metadata_host(&host) {
+        return Err("The base url must not point to a cloud metadata address.".into());
     }
     if base_url.starts_with("http://") && !is_loopback_host(&host) {
         return Err(
@@ -1559,5 +1634,15 @@ fn truncate(text: &str, max: usize) -> String {
         text.to_string()
     } else {
         format!("{}…", text.chars().take(max).collect::<String>())
+    }
+}
+
+/// Sustituye el secreto por «…» en textos que van a la respuesta o a logs
+/// (los errores de los proveedores suelen hacer eco de la API key).
+fn redact_secret(text: &str, secret: &str) -> String {
+    if secret.is_empty() {
+        text.to_string()
+    } else {
+        text.replace(secret, "…")
     }
 }
