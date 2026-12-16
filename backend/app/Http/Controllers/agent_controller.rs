@@ -98,6 +98,9 @@ impl AgentController {
             &[Value::from(id)],
         )
         .await;
+        // Los ficheros del chat también: sin huérfanos en disco (review PR
+        // #84 r2). El error se ignora a propósito: borrar filas es lo crítico.
+        let _ = std::fs::remove_dir_all(crate::paths().join("storage/ai/chats").join(id.to_string()));
         resource(
             Value::Array(Vec::new()),
             "The chat has been deleted.",
@@ -125,10 +128,45 @@ impl AgentController {
         if safe.is_empty() || safe.contains("..") {
             return message(StatusCode::NOT_FOUND, "Attachment not found.");
         }
-        let path = crate::paths()
-            .join("storage/ai/chats")
-            .join(id.to_string())
-            .join(safe);
+        // Solo se sirven ficheros REFERENCIADOS por un mensaje del chat:
+        // ni huérfanos de envíos fallidos ni restos ajenos (review PR #84 r2).
+        let expected = format!("admin/agent/chats/{id}/attachments/{safe}");
+        let rows = db::select(
+            "SELECT `attachments` FROM `ai_messages` WHERE `chat_id` = ? AND `attachments` IS NOT NULL",
+            &[Value::from(id)],
+        )
+        .await
+        .unwrap_or_default();
+        let referenced = rows.iter().any(|row| {
+            let parsed: Value = match row["attachments"].clone() {
+                Value::String(raw) => {
+                    larust_support::serde_json::from_str(&raw).unwrap_or(Value::Null)
+                }
+                value => value,
+            };
+            parsed
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .any(|item| item["url"].as_str() == Some(expected.as_str()))
+                })
+                .unwrap_or(false)
+        });
+        if !referenced {
+            return message(StatusCode::NOT_FOUND, "Attachment not found.");
+        }
+        let chat_dir = crate::paths().join("storage/ai/chats").join(id.to_string());
+        let path = chat_dir.join(&safe);
+        // Blindaje extra al saneado: la ruta resuelta debe seguir dentro del
+        // directorio del chat.
+        let inside = std::fs::canonicalize(&chat_dir)
+            .ok()
+            .and_then(|dir| std::fs::canonicalize(&path).ok().map(|p| p.starts_with(dir)))
+            .unwrap_or(false);
+        if !inside {
+            return message(StatusCode::NOT_FOUND, "Attachment not found.");
+        }
         let Ok(bytes) = std::fs::read(&path) else {
             return message(StatusCode::NOT_FOUND, "Attachment not found.");
         };
@@ -146,7 +184,11 @@ impl AgentController {
         };
         (
             StatusCode::OK,
-            [(header::CONTENT_TYPE, mime.to_string())],
+            [
+                (header::CONTENT_TYPE, mime.to_string()),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+                (header::CACHE_CONTROL, "private, no-store".to_string()),
+            ],
             bytes,
         )
             .into_response()
@@ -275,12 +317,34 @@ impl AgentController {
         } else {
             json!(attachments)
         };
+        // Si la validación o el LLM fallan más abajo, los ficheros escritos
+        // se eliminan: sin adjuntos huérfanos sin referencia (review PR #84
+        // r2). El endpoint de adjuntos además solo sirve ficheros
+        // referenciados, así que son inaccesibles aunque quedaran.
+        let written_files: Vec<std::path::PathBuf> = attachments
+            .iter()
+            .filter_map(|attachment| attachment["url"].as_str())
+            .filter_map(|url| url.rsplit('/').next())
+            .map(|filename| {
+                crate::paths()
+                    .join("storage/ai/chats")
+                    .join(id.to_string())
+                    .join(filename)
+            })
+            .collect();
+        let cleanup_written = |files: &[std::path::PathBuf]| {
+            for path in files {
+                let _ = std::fs::remove_file(path);
+            }
+        };
 
-        // Historial previo → turnos normalizados. Solo la ventana reciente:
-        // el coste no crece con la antigüedad del chat (review PR #84).
+        // Historial previo → turnos normalizados. LIMIT 60 filas (las trazas
+        // de herramientas comen ventana de turnos) y recorte a
+        // HISTORY_WINDOW ANTES de resolver adjuntos: no se leen ficheros de
+        // turnos que el LLM va a descartar (review PR #84 r2).
         let mut previous = db::select(
             "SELECT `id`, `role`, `content`, `attachments` FROM `ai_messages` \
-             WHERE `chat_id` = ? ORDER BY `id` DESC LIMIT 30",
+             WHERE `chat_id` = ? ORDER BY `id` DESC LIMIT 60",
             &[Value::from(id)],
         )
         .await
@@ -294,9 +358,11 @@ impl AgentController {
         let include_images_from = max_id.saturating_sub(6);
         // Los adjuntos se resuelven de su URL: los recién subidos vienen en
         // memoria; los históricos se leen del disco (privado) por la ruta
-        // `admin/agent/chats/{id}/attachments/{file}` que guardaron.
+        // `admin/agent/chats/{id}/attachments/{file}` que guardaron, con
+        // compatibilidad del formato antiguo `/storage/ai/chats/...` para el
+        // histórico previo al despliegue (review PR #84 r2).
         let saved: Vec<(String, String, Vec<u8>)> = saved_paths.clone();
-        let history = agent::turns_from_rows(
+        let mut history = agent::turns_from_rows(
             &previous,
             include_images_from,
             &move |attachment: &Value| {
@@ -307,18 +373,35 @@ impl AgentController {
                 {
                     return Some((mime, url.to_string(), bytes.clone()));
                 }
-                // Histórico: leer del almacenamiento privado del chat.
-                let rest = url.strip_prefix(&format!("admin/agent/chats/{id}/attachments/"))?;
-                if rest.is_empty() || rest.contains("..") || rest.contains('/') {
+                let filename = if let Some(rest) =
+                    url.strip_prefix(&format!("admin/agent/chats/{id}/attachments/"))
+                {
+                    rest
+                } else if let Some(rest) = url.strip_prefix(&format!("/storage/ai/chats/{id}/")) {
+                    rest
+                } else {
+                    return None;
+                };
+                if filename.is_empty() || filename.contains("..") || filename.contains('/') {
                     return None;
                 }
-                let path = crate::paths()
+                let private = crate::paths()
                     .join("storage/ai/chats")
                     .join(id.to_string())
-                    .join(rest);
-                std::fs::read(path).ok().map(|bytes| (mime, url.to_string(), bytes))
+                    .join(filename);
+                let legacy = crate::paths()
+                    .join("public/storage/ai/chats")
+                    .join(id.to_string())
+                    .join(filename);
+                std::fs::read(&private)
+                    .or_else(|_| std::fs::read(&legacy))
+                    .ok()
+                    .map(|bytes| (mime, url.to_string(), bytes))
             },
         );
+        if history.len() > agent::HISTORY_WINDOW {
+            history = history.split_off(history.len() - agent::HISTORY_WINDOW);
+        }
 
         // Conexión LLM validada desde la config (#79).
         let values = ai_values().await;
@@ -336,9 +419,11 @@ impl AgentController {
             field("api_key"),
             field("model"),
         ) else {
+            cleanup_written(&written_files);
             return message(StatusCode::CONFLICT, "The AI connection is incomplete.");
         };
         if let Err(hint) = validate_ai_base_url(&base_url) {
+            cleanup_written(&written_files);
             return message(StatusCode::CONFLICT, hint);
         }
         let config = LlmConfig {
@@ -364,7 +449,12 @@ impl AgentController {
 
         let output = match agent::run(&config, history, admin.id).await {
             Ok(output) => output,
-            Err(error) => return message(StatusCode::BAD_GATEWAY, error),
+            Err(error) => {
+                // Nada se insertó en la BD: los ficheros escritos se limpian
+                // y el turno no queda a medias (review PR #84 r2).
+                cleanup_written(&written_files);
+                return message(StatusCode::BAD_GATEWAY, error);
+            }
         };
 
         let mut inserted: Vec<i64> = Vec::new();

@@ -12,7 +12,11 @@ use crate::support::db;
 use crate::support::mcp;
 
 const MAX_TOOL_ROUNDS: usize = 8;
-const HISTORY_WINDOW: usize = 24;
+
+/// Ventana de turnos que ve el LLM. Pública: el controller recorta el
+/// historial ANTES de resolver adjuntos desde disco para no leer ficheros
+/// de turnos que se descartarán (review PR #84 r2).
+pub const HISTORY_WINDOW: usize = 24;
 const TOOL_RESULT_LIMIT: usize = 12_000;
 const READ_URL_LIMIT: usize = 8_000;
 
@@ -295,6 +299,17 @@ async fn read_url(args: &Value) -> Value {
             "ok": false,
             "error": format!("The URL answered with a redirect (HTTP {status}) to: {location}. Request that URL explicitly with read_url to follow it."),
         });
+    }
+    // Acotar el consumo antes de leer el body completo (review PR #84 r2).
+    if let Some(length) = response
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        if length > 10 * 1024 * 1024 {
+            return json!({"ok": false, "error": "The response is too large to read (over 10 MB)."});
+        }
     }
     let body = response.text().await.unwrap_or_default();
     let text = html_to_text(&body);

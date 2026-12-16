@@ -69,9 +69,13 @@ function AgentImage({ url, className, alt }: { url: string; className?: string; 
         return response.blob();
       })
       .then((blob) => {
+        // No crear el object URL si el componente ya se desmontó (review
+        // PR #84 r2): sin blobs filtrados por cargas canceladas. El cache
+        // se revoca completo al desmontar el widget (ver efecto de abajo).
+        if (!alive) return;
         const objectUrl = URL.createObjectURL(blob);
         imageBlobCache.set(url, objectUrl);
-        if (alive) setSrc(objectUrl);
+        setSrc(objectUrl);
       })
       .catch(() => undefined);
     return () => {
@@ -111,6 +115,15 @@ export function AgentChat() {
     window.addEventListener(STATUS_EVENT, handler);
     return () => window.removeEventListener(STATUS_EVENT, handler);
   }, [loadStatus]);
+
+  // Al desmontar el widget (salida del panel / logout) se revocan los blobs
+  // cacheados: nada de imágenes queda accesible en memoria (review PR #84 r2).
+  useEffect(() => {
+    return () => {
+      imageBlobCache.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));
+      imageBlobCache.clear();
+    };
+  }, []);
 
   useEffect(() => {
     const scroller = scrollerRef.current;
