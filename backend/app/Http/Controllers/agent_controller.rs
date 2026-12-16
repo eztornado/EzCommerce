@@ -130,10 +130,14 @@ impl AgentController {
         }
         // Solo se sirven ficheros REFERENCIADOS por un mensaje del chat:
         // ni huérfanos de envíos fallidos ni restos ajenos (review PR #84 r2).
+        // El LIKE acota la lectura (r3): el patrón puede sobre-matcher (los
+        // `_` son comodines) pero la comparación exacta posterior decide.
         let expected = format!("admin/agent/chats/{id}/attachments/{safe}");
+        let pattern = format!("%admin/agent/chats/{id}/attachments/{safe}%");
         let rows = db::select(
-            "SELECT `attachments` FROM `ai_messages` WHERE `chat_id` = ? AND `attachments` IS NOT NULL",
-            &[Value::from(id)],
+            "SELECT `attachments` FROM `ai_messages` \
+             WHERE `chat_id` = ? AND `attachments` IS NOT NULL AND `attachments` LIKE ?",
+            &[Value::from(id), Value::String(pattern)],
         )
         .await
         .unwrap_or_default();
@@ -399,6 +403,11 @@ impl AgentController {
                     .map(|bytes| (mime, url.to_string(), bytes))
             },
         );
+        // Nota (review PR #84 r3): este recorte deja sitio para el turno
+        // nuevo. `run()` re-trunca tras el push y `Vec::split_off` conserva
+        // la COLA, así que con la ventana llena lo que cae es el turno
+        // previo más antiguo — el turno del admin SIEMPRE queda dentro
+        // (verificado empíricamente con 24 previos).
         if history.len() > agent::HISTORY_WINDOW {
             history = history.split_off(history.len() - agent::HISTORY_WINDOW);
         }

@@ -300,18 +300,37 @@ async fn read_url(args: &Value) -> Value {
             "error": format!("The URL answered with a redirect (HTTP {status}) to: {location}. Request that URL explicitly with read_url to follow it."),
         });
     }
-    // Acotar el consumo antes de leer el body completo (review PR #84 r2).
+    // Acotar el consumo (review PR #84 r2): el tope por Content-Length cubre
+    // el caso normal y la lectura por chunks cubre las respuestas chunked
+    // sin cabecera, donde un body ilimitado agotaría la memoria (r3).
+    const MAX_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
     if let Some(length) = response
         .headers()
         .get("content-length")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok())
     {
-        if length > 10 * 1024 * 1024 {
+        if length > MAX_RESPONSE_BYTES as u64 {
             return json!({"ok": false, "error": "The response is too large to read (over 10 MB)."});
         }
     }
-    let body = response.text().await.unwrap_or_default();
+    let mut response = response;
+    let mut raw: Vec<u8> = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                if raw.len() + chunk.len() > MAX_RESPONSE_BYTES {
+                    return json!({"ok": false, "error": "The response is too large to read (over 10 MB)."});
+                }
+                raw.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(error) => {
+                return json!({"ok": false, "error": format!("Could not read the response: {error}")})
+            }
+        }
+    }
+    let body = String::from_utf8_lossy(&raw).into_owned();
     let text = html_to_text(&body);
     let text: String = text.chars().take(READ_URL_LIMIT).collect();
     json!({"url": url, "status": status, "text": text})
