@@ -26,17 +26,12 @@ async fn with_cart(
     headers: &HeaderMap,
     query: &HashMap<String, String>,
     create: bool,
-) -> (
-    larust_support::serde_json::Map<String, Value>,
-    Option<String>,
-) {
+) -> (larust_support::serde_json::Map<String, Value>, Option<String>) {
     let context = cart::cart_context(headers);
     let Ok(channel) = core::current_channel(headers).await else {
         return (db::empty_row(), None);
     };
-    let Ok(currency) =
-        core::resolve_currency(&channel, query.get("currency").map(String::as_str)).await
-    else {
+    let Ok(currency) = core::resolve_currency(&channel, query.get("currency").map(String::as_str)).await else {
         return (db::empty_row(), None);
     };
     let Ok(base) = core::base_currency(&channel).await else {
@@ -73,12 +68,8 @@ impl CartController {
         if existing.is_empty() {
             return resource(Value::Null, Value::Null);
         }
-        let currency =
-            core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
-        resource(
-            cart::cart_resource_in(&existing, currency.as_deref()).await,
-            Value::Null,
-        )
+        let currency = core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
+        resource(cart::cart_resource_in(&existing, currency.as_deref()).await, Value::Null)
     }
 
     /// `POST /api/checkout/cart` - add a product
@@ -98,10 +89,7 @@ impl CartController {
 
         let (cart, token) = with_cart(&headers, &query, true).await;
         if cart.is_empty() {
-            return message(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Unable to create the cart.",
-            );
+            return message(StatusCode::INTERNAL_SERVER_ERROR, "Unable to create the cart.");
         }
 
         let options = body.as_object().cloned().unwrap_or_default();
@@ -109,10 +97,7 @@ impl CartController {
             Ok(_) => {
                 // Automatic rules (coupon-less) reapply after cart changes.
                 let _ = cart_rules::apply_cart_rules(cart["id"].as_i64().unwrap_or(0)).await;
-                let refreshed = cart::find_cart(&cart::cart_context(&headers))
-                    .await
-                    .ok()
-                    .flatten();
+                let refreshed = cart::find_cart(&cart::cart_context(&headers)).await.ok().flatten();
                 let item = refreshed
                     .as_ref()
                     .and_then(|cart| cart["id"].as_i64())
@@ -149,8 +134,7 @@ impl CartController {
         match cart::update_items(&cart, &items).await {
             Ok(()) => {
                 let currency =
-                    core::shop_currency_code(&headers, query.get("currency").map(String::as_str))
-                        .await;
+                    core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
                 resource(
                     cart::cart_resource_in(&cart, currency.as_deref()).await,
                     "The cart has been updated successfully.",
@@ -161,10 +145,7 @@ impl CartController {
     }
 
     /// `DELETE /api/checkout/cart` - remove all items.
-    pub async fn destroy(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn destroy(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let (cart, _) = with_cart(&headers, &query, false).await;
         if cart.is_empty() {
             return message(StatusCode::NOT_FOUND, "Cart not found.");
@@ -178,8 +159,7 @@ impl CartController {
         match cart::collect_totals(cart_id).await {
             Ok(_) => {
                 let currency =
-                    core::shop_currency_code(&headers, query.get("currency").map(String::as_str))
-                        .await;
+                    core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
                 resource(
                     cart::cart_resource_in(&cart, currency.as_deref()).await,
                     "The cart has been cleared.",
@@ -208,8 +188,7 @@ impl CartController {
             .await;
         }
         let _ = cart::collect_totals(cart_id).await;
-        let currency =
-            core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
+        let currency = core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
         resource(
             cart::cart_resource_in(&cart, currency.as_deref()).await,
             "The selected items have been removed.",
@@ -227,15 +206,8 @@ impl CartController {
         if cart.is_empty() {
             return message(StatusCode::NOT_FOUND, "Cart not found.");
         }
-        let Some(code) = body["code"]
-            .as_str()
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-        else {
-            return validation_error(vec![(
-                "code".into(),
-                "The coupon code field is required.".into(),
-            )]);
+        let Some(code) = body["code"].as_str().map(str::trim).filter(|c| !c.is_empty()) else {
+            return validation_error(vec![("code".into(), "The coupon code field is required.".into())]);
         };
         let exists = db::select_one(
             "SELECT `crc`.`id` FROM `cart_rule_coupons` `crc` \
@@ -258,22 +230,15 @@ impl CartController {
             ],
         )
         .await;
-        let updated =
-            crate::support::cart_rules::apply_cart_rules(cart["id"].as_i64().unwrap_or(0)).await;
+        let updated = crate::support::cart_rules::apply_cart_rules(cart["id"].as_i64().unwrap_or(0)).await;
         if let Ok(updated) = updated {
             let _ = updated;
         }
-        resource(
-            Value::Array(Vec::new()),
-            "The coupon code has been applied successfully.",
-        )
+        resource(Value::Array(Vec::new()), "The coupon code has been applied successfully.")
     }
 
     /// `DELETE /api/checkout/cart/coupon`.
-    pub async fn remove_coupon(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn remove_coupon(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let (cart, _) = with_cart(&headers, &query, false).await;
         if cart.is_empty() {
             return message(StatusCode::NOT_FOUND, "Cart not found.");
@@ -283,12 +248,8 @@ impl CartController {
             &[Value::String(db::now_db()), cart["id"].clone()],
         )
         .await;
-        let _ =
-            crate::support::cart_rules::apply_cart_rules(cart["id"].as_i64().unwrap_or(0)).await;
-        resource(
-            Value::Array(Vec::new()),
-            "The coupon code has been removed successfully.",
-        )
+        let _ = crate::support::cart_rules::apply_cart_rules(cart["id"].as_i64().unwrap_or(0)).await;
+        resource(Value::Array(Vec::new()), "The coupon code has been removed successfully.")
     }
 
     /// `POST /api/checkout/cart/estimate-shipping-methods` - `{country, state, postcode}`.
@@ -309,10 +270,7 @@ impl CartController {
     }
 
     /// `GET /api/checkout/cart/cross-sell` - cross-sell products of the cart items.
-    pub async fn cross_sell(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn cross_sell(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let (cart, _) = with_cart(&headers, &query, false).await;
         if cart.is_empty() {
             return resource(json!([]), Value::Null);
@@ -378,7 +336,8 @@ impl CartController {
                     "customer_id": customer_id,
                     "created_at": db::now_db(),
                     "updated_at": db::now_db(),
-                }),
+                })
+                ,
             )
             .await;
             let _ = db::delete("cart_items", item["id"].as_i64().unwrap_or(0)).await;
@@ -388,9 +347,6 @@ impl CartController {
         if moved == 0 {
             return message(StatusCode::UNPROCESSABLE_ENTITY, "Nothing to move.");
         }
-        resource(
-            Value::Array(Vec::new()),
-            "The selected items have been moved to the wishlist.",
-        )
+        resource(Value::Array(Vec::new()), "The selected items have been moved to the wishlist.")
     }
 }

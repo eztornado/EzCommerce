@@ -16,7 +16,7 @@ use larust_support::serde_json::{json, Value};
 use crate::support::auth;
 use crate::support::db;
 use crate::support::response::{
-    message, resource, unauthorized, validation_error, ApiError, ApiResult,
+    ApiError, ApiResult, message, resource, unauthorized, validation_error,
 };
 
 pub struct AuthController;
@@ -32,11 +32,7 @@ impl AuthController {
         if !errors.is_empty() {
             return validation_error(errors);
         }
-        let email = body["email"]
-            .as_str()
-            .unwrap_or_default()
-            .trim()
-            .to_lowercase();
+        let email = body["email"].as_str().unwrap_or_default().trim().to_lowercase();
         let password = body["password"].as_str().unwrap_or_default();
 
         let customer = match db::select_one(
@@ -46,12 +42,10 @@ impl AuthController {
         .await
         {
             Ok(row) => row,
-            Err(_) => {
-                return message(
-                    larust_support::axum::http::StatusCode::FORBIDDEN,
-                    "Invalid email or password",
-                )
-            }
+            Err(_) => return message(
+                larust_support::axum::http::StatusCode::FORBIDDEN,
+                "Invalid email or password",
+            ),
         };
 
         let Some(customer) = customer else {
@@ -61,10 +55,7 @@ impl AuthController {
             );
         };
 
-        let stored = customer["password"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
+        let stored = customer["password"].as_str().unwrap_or_default().to_string();
         if !auth::verify_password(password, &stored) {
             return message(
                 larust_support::axum::http::StatusCode::FORBIDDEN,
@@ -78,11 +69,10 @@ impl AuthController {
             );
         }
 
-        let (token, expires_at) =
-            match auth::issue_token("customer", customer["id"].as_i64().unwrap_or(0)) {
-                Ok(pair) => pair,
-                Err(error) => return error.into(),
-            };
+        let (token, expires_at) = match auth::issue_token("customer", customer["id"].as_i64().unwrap_or(0)) {
+            Ok(pair) => pair,
+            Err(error) => return error.into(),
+        };
 
         resource(
             json!({
@@ -101,10 +91,7 @@ impl AuthController {
     pub async fn register(Json(body): Json<Value>) -> Response {
         let mut errors = validate(&body, &["first_name", "last_name", "email", "password"]);
         if body["password"].as_str().unwrap_or_default().len() < 6 {
-            errors.push((
-                "password".into(),
-                "The password must be at least 6 characters.".into(),
-            ));
+            errors.push(("password".into(), "The password must be at least 6 characters.".into()));
         }
         if body["password"].as_str().unwrap_or_default()
             != body["password_confirmation"].as_str().unwrap_or_default()
@@ -118,11 +105,7 @@ impl AuthController {
             return validation_error(errors);
         }
 
-        let email = body["email"]
-            .as_str()
-            .unwrap_or_default()
-            .trim()
-            .to_lowercase();
+        let email = body["email"].as_str().unwrap_or_default().trim().to_lowercase();
         let existing = db::select_one(
             "SELECT `id` FROM `customers` WHERE `email` = ? LIMIT 1",
             &[Value::String(email.clone())],
@@ -192,10 +175,7 @@ impl AuthController {
 
     /// `GET /api/customer/get` - the authenticated customer (guard `customer`).
     pub async fn get(customer: auth::Customer) -> Response {
-        let row = db::find_by_id("customers", customer.id)
-            .await
-            .ok()
-            .flatten();
+        let row = db::find_by_id("customers", customer.id).await.ok().flatten();
         match row {
             Some(row) => resource(public_customer(row.into()), Value::Null),
             None => unauthorized(),
@@ -221,10 +201,8 @@ impl AuthController {
                 .flatten()
                 .and_then(|row| row["password"].as_str().map(str::to_string))
                 .unwrap_or_default();
-            if !auth::verify_password(
-                body["current_password"].as_str().unwrap_or_default(),
-                &current,
-            ) {
+            if !auth::verify_password(body["current_password"].as_str().unwrap_or_default(), &current)
+            {
                 return validation_error(vec![(
                     "current_password".into(),
                     "The current password is incorrect.".into(),
@@ -239,13 +217,9 @@ impl AuthController {
         if let Err(error) = db::update("customers", customer.id, &data).await {
             return error.into();
         }
-        let row = db::find_by_id("customers", customer.id)
-            .await
-            .ok()
-            .flatten();
+        let row = db::find_by_id("customers", customer.id).await.ok().flatten();
         resource(
-            row.map(|row| public_customer(row.into()))
-                .unwrap_or(Value::Null),
+            row.map(|row| public_customer(row.into())).unwrap_or(Value::Null),
             "Your profile has been updated successfully.",
         )
     }
@@ -257,10 +231,7 @@ impl AuthController {
                 auth::blacklist(&claims).await;
             }
         }
-        resource(
-            Value::Array(Vec::new()),
-            "You have been logged out successfully.",
-        )
+        resource(Value::Array(Vec::new()), "You have been logged out successfully.")
     }
 
     /// `GET /api/customer/refresh` - issues a new token from a valid-or-
@@ -287,10 +258,7 @@ impl AuthController {
     /// `POST /api/customer/forgot-password` - stores a reset token and mails it.
     pub async fn forgot_password(Json(body): Json<Value>) -> Response {
         let Some(email) = body["email"].as_str().map(|e| e.trim().to_lowercase()) else {
-            return validation_error(vec![(
-                "email".into(),
-                "The email field is required.".into(),
-            )]);
+            return validation_error(vec![("email".into(), "The email field is required.".into())]);
         };
         let exists = db::select_one(
             "SELECT `id` FROM `customers` WHERE `email` = ? LIMIT 1",
@@ -301,10 +269,7 @@ impl AuthController {
         .flatten();
         if exists.is_none() {
             // Same response either way, like Laravel's `sendResetLink`.
-            return resource(
-                Value::Array(Vec::new()),
-                "If your account exists, you will receive an email shortly.",
-            );
+            return resource(Value::Array(Vec::new()), "If your account exists, you will receive an email shortly.");
         }
         let token = uuid::Uuid::new_v4().simple().to_string();
         let _ = db::execute(
@@ -327,10 +292,7 @@ impl AuthController {
             &format!("Your password reset link: /customer/reset-password/{token}"),
         )
         .await;
-        resource(
-            Value::Array(Vec::new()),
-            "If your account exists, you will receive an email shortly.",
-        )
+        resource(Value::Array(Vec::new()), "If your account exists, you will receive an email shortly.")
     }
 
     /// `POST /api/customer/reset-password` - `{token, password, password_confirmation}`.
@@ -379,10 +341,7 @@ impl AuthController {
             )
             .await;
         }
-        resource(
-            Value::Array(Vec::new()),
-            "Your password has been reset successfully.",
-        )
+        resource(Value::Array(Vec::new()), "Your password has been reset successfully.")
     }
 
     // ------------------------------------------------------------------
@@ -395,11 +354,7 @@ impl AuthController {
         if !errors.is_empty() {
             return validation_error(errors);
         }
-        let email = body["email"]
-            .as_str()
-            .unwrap_or_default()
-            .trim()
-            .to_lowercase();
+        let email = body["email"].as_str().unwrap_or_default().trim().to_lowercase();
         let admin = db::select_one(
             "SELECT * FROM `admins` WHERE `email` = ? LIMIT 1",
             &[Value::String(email)],
@@ -428,11 +383,10 @@ impl AuthController {
             );
         }
 
-        let (token, expires_at) =
-            match auth::issue_token("admin", admin["id"].as_i64().unwrap_or(0)) {
-                Ok(pair) => pair,
-                Err(error) => return error.into(),
-            };
+        let (token, expires_at) = match auth::issue_token("admin", admin["id"].as_i64().unwrap_or(0)) {
+            Ok(pair) => pair,
+            Err(error) => return error.into(),
+        };
         resource(
             json!({"token": token, "token_type": "Bearer", "expires_at": expires_at}),
             "Logged in successfully.",
@@ -464,12 +418,7 @@ impl AuthController {
 fn validate(body: &Value, fields: &[&str]) -> Vec<(String, String)> {
     let mut errors = Vec::new();
     for field in fields {
-        if body[field]
-            .as_str()
-            .map(str::trim)
-            .unwrap_or_default()
-            .is_empty()
-        {
+        if body[field].as_str().map(str::trim).unwrap_or_default().is_empty() {
             errors.push((field.to_string(), format!("The {field} field is required.")));
         }
     }

@@ -11,8 +11,8 @@ use larust_support::axum::Json;
 use larust_support::serde_json::{json, Map, Value};
 
 use crate::support::auth;
-use crate::support::cart;
 use crate::support::core;
+use crate::support::cart;
 use crate::support::db;
 use crate::support::products;
 use crate::support::response::{message, resource, validation_error};
@@ -25,21 +25,8 @@ fn now() -> String {
 
 async fn address_fields(body: &Value) -> Vec<(String, String)> {
     let mut errors = Vec::new();
-    for field in [
-        "first_name",
-        "last_name",
-        "address",
-        "country",
-        "city",
-        "postcode",
-        "phone",
-    ] {
-        if body[field]
-            .as_str()
-            .map(str::trim)
-            .unwrap_or_default()
-            .is_empty()
-        {
+    for field in ["first_name", "last_name", "address", "country", "city", "postcode", "phone"] {
+        if body[field].as_str().map(str::trim).unwrap_or_default().is_empty() {
             errors.push((field.to_string(), format!("The {field} field is required.")));
         }
     }
@@ -74,18 +61,10 @@ impl CustomerController {
         if !errors.is_empty() {
             return validation_error(errors);
         }
-        match db::insert(
-            "addresses",
-            &address_row(&body, customer.id, "customer_address"),
-        )
-        .await
-        {
+        match db::insert("addresses", &address_row(&body, customer.id, "customer_address")).await {
             Ok(id) => {
                 let address = db::find_by_id("addresses", id).await.ok().flatten();
-                resource(
-                    address.map(Value::Object).unwrap_or(Value::Null),
-                    "The address has been created successfully.",
-                )
+                resource(address.map(Value::Object).unwrap_or(Value::Null), "The address has been created successfully.")
             }
             Err(error) => error.into(),
         }
@@ -115,10 +94,7 @@ impl CustomerController {
         row.insert("address1".into(), body["address"].clone());
         row.insert("updated_at".into(), json!(now()));
         match db::update("addresses", id, &row).await {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The address has been updated successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The address has been updated successfully."),
             Err(error) => error.into(),
         }
     }
@@ -135,10 +111,7 @@ impl CustomerController {
             &[Value::from(id), Value::from(customer.id)],
         )
         .await;
-        resource(
-            Value::Array(Vec::new()),
-            "The default address has been updated.",
-        )
+        resource(Value::Array(Vec::new()), "The default address has been updated.")
     }
 
     /// `DELETE /api/customer/addresses/{id}`.
@@ -149,32 +122,18 @@ impl CustomerController {
         )
         .await
         {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The address has been deleted successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The address has been deleted successfully."),
             Err(error) => error.into(),
         }
     }
 
     /// `GET /api/customer/wishlist` - paginated product cards.
-    pub async fn wishlist(
-        customer: auth::Customer,
-        Query(query): Query<HashMap<String, String>>,
-    ) -> Response {
+    pub async fn wishlist(customer: auth::Customer, Query(query): Query<HashMap<String, String>>) -> Response {
         // Sin moneda explícita, formatea con la moneda base para que los
         // precios incluyan el símbolo (p. ej. `€76.49`), como el resto del shop.
         let currency = core::base_currency_code().await;
-        let page = query
-            .get("page")
-            .and_then(|p| p.parse::<i64>().ok())
-            .unwrap_or(1)
-            .max(1);
-        let per_page = query
-            .get("per_page")
-            .and_then(|p| p.parse::<i64>().ok())
-            .unwrap_or(12)
-            .clamp(1, 100);
+        let page = query.get("page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(1).max(1);
+        let per_page = query.get("per_page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(12).clamp(1, 100);
         let total = db::scalar_i64(
             "SELECT COUNT(*) FROM `wishlist_items` WHERE `customer_id` = ?",
             &[Value::from(customer.id)],
@@ -220,10 +179,7 @@ impl CustomerController {
     /// `POST /api/customer/wishlist` - `{product_id}` (toggles off if present).
     pub async fn add_to_wishlist(customer: auth::Customer, Json(body): Json<Value>) -> Response {
         let Some(product_id) = body["product_id"].as_i64() else {
-            return validation_error(vec![(
-                "product_id".into(),
-                "The product field is required.".into(),
-            )]);
+            return validation_error(vec![("product_id".into(), "The product field is required.".into())]);
         };
         let existing = db::select_one(
             "SELECT `id` FROM `wishlist_items` WHERE `customer_id` = ? AND `product_id` = ? LIMIT 1",
@@ -235,10 +191,7 @@ impl CustomerController {
         match existing {
             Some(row) => {
                 let _ = db::delete("wishlist_items", row["id"].as_i64().unwrap_or(0)).await;
-                resource(
-                    json!({"in_wishlist": false}),
-                    "The item has been removed from your wishlist.",
-                )
+                resource(json!({"in_wishlist": false}), "The item has been removed from your wishlist.")
             }
             None => {
                 let _ = db::insert(
@@ -248,13 +201,11 @@ impl CustomerController {
                         "customer_id": customer.id,
                         "created_at": now(),
                         "updated_at": now(),
-                    }),
+                    })
+                    ,
                 )
                 .await;
-                resource(
-                    json!({"in_wishlist": true}),
-                    "The item has been added to your wishlist.",
-                )
+                resource(json!({"in_wishlist": true}), "The item has been added to your wishlist.")
             }
         }
     }
@@ -277,11 +228,9 @@ impl CustomerController {
             return message(StatusCode::NOT_FOUND, "Wishlist item not found.");
         };
         let product_id = item["product_id"].as_i64().unwrap_or(0);
-        let product_type = cart::product_type(product_id)
-            .await
-            .unwrap_or_else(|_| "simple".into());
+        let product_type = cart::product_type(product_id).await.unwrap_or_else(|_| "simple".into());
         let attributes = cart::attribute_map(product_id).await.unwrap_or_default();
-        let _ = &attributes;
+    let _ = &attributes;
         let selected = Map::new();
 
         // The cart of the customer must exist; reuse `cart::add_product`.
@@ -308,7 +257,8 @@ impl CustomerController {
                         "is_active": 1,
                         "created_at": now(),
                         "updated_at": now(),
-                    }),
+                    })
+                    ,
                 )
                 .await
                 .ok();
@@ -318,12 +268,7 @@ impl CustomerController {
                 };
                 match created {
                     Some(cart_row) => cart_row,
-                    None => {
-                        return message(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "Unable to create the cart.",
-                        )
-                    }
+                    None => return message(StatusCode::INTERNAL_SERVER_ERROR, "Unable to create the cart."),
                 }
             }
         };
@@ -347,11 +292,7 @@ impl CustomerController {
                     .flatten();
                 let cart_json = match updated {
                     Some(updated) => {
-                        let currency = core::shop_currency_code(
-                            &headers,
-                            query.get("currency").map(String::as_str),
-                        )
-                        .await;
+                        let currency = core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
                         cart::cart_resource_in(&updated, currency.as_deref()).await
                     }
                     None => Value::Null,
@@ -372,11 +313,7 @@ impl CustomerController {
     pub async fn remove_wishlist(customer: auth::Customer, Path(item_id): Path<i64>) -> Response {
         let _ = db::execute(
             "DELETE FROM `wishlist_items` WHERE (`id` = ? OR ? = 0) AND `customer_id` = ?",
-            &[
-                Value::from(item_id),
-                Value::from(item_id),
-                Value::from(customer.id),
-            ],
+            &[Value::from(item_id), Value::from(item_id), Value::from(customer.id)],
         )
         .await;
         resource(Value::Array(Vec::new()), "The wishlist has been updated.")
@@ -394,7 +331,9 @@ impl CustomerController {
         let mut cards = Vec::new();
         for row in rows {
             if let Some(product_id) = row["product_id"].as_i64() {
-                if let Some(card) = products::card_in(product_id, None, currency.as_deref()).await {
+                if let Some(card) =
+                    products::card_in(product_id, None, currency.as_deref()).await
+                {
                     cards.push(card);
                 }
             }
@@ -405,10 +344,7 @@ impl CustomerController {
     /// `POST /api/customer/compare-items` - `{product_id}` (toggles off if present).
     pub async fn add_to_compare(customer: auth::Customer, Json(body): Json<Value>) -> Response {
         let Some(product_id) = body["product_id"].as_i64() else {
-            return validation_error(vec![(
-                "product_id".into(),
-                "The product field is required.".into(),
-            )]);
+            return validation_error(vec![("product_id".into(), "The product field is required.".into())]);
         };
         let existing = db::select_one(
             "SELECT `id` FROM `compare_items` WHERE `customer_id` = ? AND `product_id` = ? LIMIT 1",
@@ -420,10 +356,7 @@ impl CustomerController {
         match existing {
             Some(row) => {
                 let _ = db::delete("compare_items", row["id"].as_i64().unwrap_or(0)).await;
-                resource(
-                    json!({"in_compare": false}),
-                    "The item has been removed from the compare list.",
-                )
+                resource(json!({"in_compare": false}), "The item has been removed from the compare list.")
             }
             None => {
                 let _ = db::insert(
@@ -433,22 +366,17 @@ impl CustomerController {
                         "customer_id": customer.id,
                         "created_at": now(),
                         "updated_at": now(),
-                    }),
+                    })
+                    ,
                 )
                 .await;
-                resource(
-                    json!({"in_compare": true}),
-                    "The item has been added to the compare list.",
-                )
+                resource(json!({"in_compare": true}), "The item has been added to the compare list.")
             }
         }
     }
 
     /// `DELETE /api/customer/compare-items` (`?product_id`), `/all` clears.
-    pub async fn remove_compare(
-        customer: auth::Customer,
-        Query(query): Query<HashMap<String, String>>,
-    ) -> Response {
+    pub async fn remove_compare(customer: auth::Customer, Query(query): Query<HashMap<String, String>>) -> Response {
         match query.get("product_id").and_then(|p| p.parse::<i64>().ok()) {
             Some(product_id) => {
                 let _ = db::execute(
@@ -465,27 +393,13 @@ impl CustomerController {
                 .await;
             }
         }
-        resource(
-            Value::Array(Vec::new()),
-            "The compare list has been updated.",
-        )
+        resource(Value::Array(Vec::new()), "The compare list has been updated.")
     }
 
     /// `GET /api/customer/orders` - the customer's orders.
-    pub async fn orders(
-        customer: auth::Customer,
-        Query(query): Query<HashMap<String, String>>,
-    ) -> Response {
-        let page = query
-            .get("page")
-            .and_then(|p| p.parse::<i64>().ok())
-            .unwrap_or(1)
-            .max(1);
-        let per_page = query
-            .get("per_page")
-            .and_then(|p| p.parse::<i64>().ok())
-            .unwrap_or(10)
-            .clamp(1, 100);
+    pub async fn orders(customer: auth::Customer, Query(query): Query<HashMap<String, String>>) -> Response {
+        let page = query.get("page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(1).max(1);
+        let per_page = query.get("per_page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(10).clamp(1, 100);
         let total = db::scalar_i64(
             "SELECT COUNT(*) FROM `orders` WHERE `customer_id` = ?",
             &[Value::from(customer.id)],
@@ -495,11 +409,7 @@ impl CustomerController {
         let offset = (page - 1) * per_page;
         let mut rows = db::select(
             "SELECT * FROM `orders` WHERE `customer_id` = ? ORDER BY `id` DESC LIMIT ? OFFSET ?",
-            &[
-                Value::from(customer.id),
-                Value::from(per_page),
-                Value::from(offset),
-            ],
+            &[Value::from(customer.id), Value::from(per_page), Value::from(offset)],
         )
         .await
         .unwrap_or_default();
@@ -576,22 +486,12 @@ impl CustomerController {
                     }
                     if let Some(items) = object.get_mut("items").and_then(Value::as_array_mut) {
                         for item in items.iter_mut() {
-                            let Some(item_object) = item.as_object_mut() else {
-                                continue;
-                            };
-                            let total = item_object
-                                .get("total")
-                                .and_then(Value::as_f64)
-                                .unwrap_or(0.0);
-                            let price = item_object
-                                .get("price")
-                                .and_then(Value::as_f64)
-                                .unwrap_or(0.0);
+                            let Some(item_object) = item.as_object_mut() else { continue };
+                            let total = item_object.get("total").and_then(Value::as_f64).unwrap_or(0.0);
+                            let price = item_object.get("price").and_then(Value::as_f64).unwrap_or(0.0);
                             item_object.insert("formatted_total".into(), json!(money(total)));
                             item_object.insert("formatted_price".into(), json!(money(price)));
-                            if let Some(product_id) =
-                                item_object.get("product_id").and_then(Value::as_i64)
-                            {
+                            if let Some(product_id) = item_object.get("product_id").and_then(Value::as_i64) {
                                 let image = db::select_one(
                                     "SELECT `path` FROM `product_images` WHERE `product_id` = ? ORDER BY `position`, `id` LIMIT 1",
                                     &[Value::from(product_id)],
@@ -676,16 +576,13 @@ impl CustomerController {
                     "is_active": 1,
                     "created_at": now(),
                     "updated_at": now(),
-                }),
+                })
+                ,
             )
             .await
             .unwrap_or(0),
         };
-        let cart = db::find_by_id("cart", cart_id)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_else(db::empty_row);
+        let cart = db::find_by_id("cart", cart_id).await.ok().flatten().unwrap_or_else(db::empty_row);
 
         let mut added = 0;
         for item in items {
@@ -700,14 +597,8 @@ impl CustomerController {
             }
         }
         if added == 0 {
-            return message(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "No items could be added to the cart.",
-            );
+            return message(StatusCode::UNPROCESSABLE_ENTITY, "No items could be added to the cart.");
         }
-        resource(
-            Value::Array(Vec::new()),
-            "The items have been added to your cart.",
-        )
+        resource(Value::Array(Vec::new()), "The items have been added to your cart.")
     }
 }

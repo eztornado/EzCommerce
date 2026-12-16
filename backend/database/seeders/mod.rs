@@ -21,10 +21,7 @@ fn now() -> String {
 /// Insert-if-missing by `code`/unique key, keeping seeders re-runnable.
 async fn insert_ignore(table: &str, columns: &[&str], row: &[Value]) -> Result<(), AppError> {
     let pool = pool()?;
-    let placeholders: Vec<String> = vec!["?"; columns.len()]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let placeholders: Vec<String> = vec!["?"; columns.len()].iter().map(|s| s.to_string()).collect();
     let sql = match backend() {
         Backend::Sqlite => format!(
             "INSERT OR IGNORE INTO `{}` ({}) VALUES ({})",
@@ -157,14 +154,7 @@ async fn seed_locales_and_currencies() -> Result<(), AppError> {
     ] {
         insert_ignore(
             "currencies",
-            &[
-                "code",
-                "name",
-                "symbol",
-                "decimal",
-                "created_at",
-                "updated_at",
-            ],
+            &["code", "name", "symbol", "decimal", "created_at", "updated_at"],
             &[
                 json!(code),
                 json!(name),
@@ -204,20 +194,8 @@ async fn seed_customer_groups() -> Result<(), AppError> {
     ] {
         insert_ignore(
             "customer_groups",
-            &[
-                "code",
-                "name",
-                "is_user_defined",
-                "created_at",
-                "updated_at",
-            ],
-            &[
-                json!(code),
-                json!(name),
-                json!(0),
-                json!(stamp),
-                json!(stamp),
-            ],
+            &["code", "name", "is_user_defined", "created_at", "updated_at"],
+            &[json!(code), json!(name), json!(0), json!(stamp), json!(stamp)],
         )
         .await?;
     }
@@ -228,14 +206,7 @@ async fn seed_attribute_family() -> Result<(), AppError> {
     let stamp = now();
     insert_ignore(
         "attribute_families",
-        &[
-            "code",
-            "name",
-            "status",
-            "is_user_defined",
-            "created_at",
-            "updated_at",
-        ],
+        &["code", "name", "status", "is_user_defined", "created_at", "updated_at"],
         &[
             json!("default"),
             json!("Default"),
@@ -303,113 +274,21 @@ async fn seed_system_attributes() -> Result<(), AppError> {
         ("sku", "SKU", "text", 1, false, false, false, false),
         ("name", "Name", "text", 2, false, false, true, false),
         ("url_key", "URL Key", "text", 3, false, false, false, false),
-        (
-            "tax_category_id",
-            "Tax Category",
-            "select",
-            4,
-            false,
-            false,
-            false,
-            false,
-        ),
+        ("tax_category_id", "Tax Category", "select", 4, false, false, false, false),
         ("new", "New", "boolean", 5, true, false, false, false),
-        (
-            "featured", "Featured", "boolean", 6, true, false, false, false,
-        ),
-        (
-            "visible_individually",
-            "Visible Individually",
-            "boolean",
-            7,
-            false,
-            false,
-            false,
-            false,
-        ),
+        ("featured", "Featured", "boolean", 6, true, false, false, false),
+        ("visible_individually", "Visible Individually", "boolean", 7, false, false, false, false),
         ("status", "Status", "boolean", 8, false, false, false, false),
-        (
-            "short_description",
-            "Short Description",
-            "textarea",
-            9,
-            false,
-            false,
-            true,
-            false,
-        ),
-        (
-            "description",
-            "Description",
-            "textarea",
-            10,
-            false,
-            false,
-            true,
-            false,
-        ),
+        ("short_description", "Short Description", "textarea", 9, false, false, true, false),
+        ("description", "Description", "textarea", 10, false, false, true, false),
         ("price", "Price", "price", 11, true, false, true, false),
         ("cost", "Cost", "price", 12, false, false, false, false),
-        (
-            "special_price",
-            "Special Price",
-            "price",
-            13,
-            true,
-            false,
-            true,
-            false,
-        ),
-        (
-            "special_price_from",
-            "Special Price From",
-            "date",
-            14,
-            false,
-            false,
-            false,
-            false,
-        ),
-        (
-            "special_price_to",
-            "Special Price To",
-            "date",
-            15,
-            false,
-            false,
-            false,
-            false,
-        ),
-        (
-            "meta_title",
-            "Meta Title",
-            "text",
-            16,
-            false,
-            false,
-            false,
-            false,
-        ),
-        (
-            "meta_keywords",
-            "Meta Keywords",
-            "textarea",
-            17,
-            false,
-            false,
-            false,
-            false,
-        ),
-        (
-            "meta_description",
-            "Meta Description",
-            "textarea",
-            18,
-            false,
-            false,
-            false,
-            false,
-        ),
+        ("special_price", "Special Price", "price", 13, true, false, true, false),
+        ("special_price_from", "Special Price From", "date", 14, false, false, false, false),
+        ("special_price_to", "Special Price To", "date", 15, false, false, false, false),
+        ("meta_title", "Meta Title", "text", 16, false, false, false, false),
+        ("meta_keywords", "Meta Keywords", "textarea", 17, false, false, false, false),
+        ("meta_description", "Meta Description", "textarea", 18, false, false, false, false),
         ("length", "Length", "text", 19, false, false, true, false),
         ("width", "Width", "text", 20, false, false, true, false),
         ("height", "Height", "text", 21, false, false, true, false),
@@ -417,46 +296,10 @@ async fn seed_system_attributes() -> Result<(), AppError> {
         ("color", "Color", "select", 23, true, true, true, false),
         ("size", "Size", "select", 24, true, true, true, false),
         ("brand", "Brand", "select", 25, true, false, true, false),
-        (
-            "manage_stock",
-            "Manage Stock",
-            "boolean",
-            26,
-            false,
-            false,
-            false,
-            false,
-        ),
-        (
-            "product_number",
-            "Product Number",
-            "text",
-            27,
-            false,
-            false,
-            false,
-            false,
-        ),
-        (
-            "guest_checkout",
-            "Guest Checkout",
-            "boolean",
-            28,
-            false,
-            false,
-            false,
-            false,
-        ),
-        (
-            "allow_rma",
-            "Allow RMA",
-            "boolean",
-            29,
-            false,
-            false,
-            false,
-            false,
-        ),
+        ("manage_stock", "Manage Stock", "boolean", 26, false, false, false, false),
+        ("product_number", "Product Number", "text", 27, false, false, false, false),
+        ("guest_checkout", "Guest Checkout", "boolean", 28, false, false, false, false),
+        ("allow_rma", "Allow RMA", "boolean", 29, false, false, false, false),
     ];
 
     for (code, name, kind, position, filterable, configurable, visible, _per_locale) in attributes {
@@ -574,15 +417,7 @@ async fn seed_root_category() -> Result<(), AppError> {
     .await?;
     insert_ignore(
         "category_translations",
-        &[
-            "category_id",
-            "locale",
-            "name",
-            "slug",
-            "url_path",
-            "created_at",
-            "updated_at",
-        ],
+        &["category_id", "locale", "name", "slug", "url_path", "created_at", "updated_at"],
         &[
             json!(1),
             json!("en"),
@@ -669,14 +504,7 @@ async fn seed_channel() -> Result<(), AppError> {
     let default_channel_id = fill_default_channel_gaps().await?;
     insert_ignore(
         "channel_translations",
-        &[
-            "channel_id",
-            "locale",
-            "name",
-            "description",
-            "created_at",
-            "updated_at",
-        ],
+        &["channel_id", "locale", "name", "description", "created_at", "updated_at"],
         &[
             json!(default_channel_id),
             json!("en"),
@@ -713,12 +541,7 @@ async fn seed_channel() -> Result<(), AppError> {
     if let Some(inventory_source_id) = id_of("inventory_sources", "default").await {
         insert_ignore(
             "channel_inventory_sources",
-            &[
-                "channel_id",
-                "inventory_source_id",
-                "created_at",
-                "updated_at",
-            ],
+            &["channel_id", "inventory_source_id", "created_at", "updated_at"],
             &[
                 json!(default_channel_id),
                 json!(inventory_source_id),
@@ -750,20 +573,14 @@ async fn fill_default_channel_gaps() -> Result<i64, AppError> {
     // al mismo canal): en BDs con el AUTOINCREMENT desplazado el default no
     // tiene por qué vivir en id 1, y `ORDER BY id LIMIT 1` lo hace
     // determinista aunque el UNIQUE de `code` lo impida.
-    let row: Option<(
-        i64,
-        Option<i64>,
-        Option<i64>,
-        Option<i64>,
-        Option<String>,
-        Option<String>,
-    )> = sqlx::query_as(
-        "SELECT `id`, `root_category_id`, `default_locale_id`, `base_currency_id`, \
+    let row: Option<(i64, Option<i64>, Option<i64>, Option<i64>, Option<String>, Option<String>)> =
+        sqlx::query_as(
+            "SELECT `id`, `root_category_id`, `default_locale_id`, `base_currency_id`, \
              `timezone`, `theme` FROM `channels` WHERE `code` = 'default' ORDER BY `id` LIMIT 1",
-    )
-    .fetch_optional(pool)
-    .await
-    .map_err(internal)?;
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(internal)?;
     let Some((channel_id, root_category_id, default_locale_id, base_currency_id, timezone, theme)) =
         row
     else {
@@ -771,12 +588,13 @@ async fn fill_default_channel_gaps() -> Result<i64, AppError> {
         // pivotes: usar el id 1 a ciegas podría vincularlos a un canal ajeno
         // cuando el id está ocupado (#56, review PR #57). Error explícito y
         // accionable en vez de inventar el id.
-        let occupant: Option<String> =
-            sqlx::query_scalar("SELECT `code` FROM `channels` WHERE `id` = 1")
-                .fetch_optional(pool)
-                .await
-                .ok()
-                .flatten();
+        let occupant: Option<String> = sqlx::query_scalar(
+            "SELECT `code` FROM `channels` WHERE `id` = 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
         return Err(internal(std::io::Error::new(
             std::io::ErrorKind::Other,
             format!(
@@ -858,69 +676,22 @@ async fn fill_default_channel_gaps() -> Result<i64, AppError> {
 /// complete countries seeder; checkout needs the common ones first).
 async fn seed_countries() -> Result<(), AppError> {
     let countries: &[(&str, &str)] = &[
-        ("AD", "Andorra"),
-        ("AR", "Argentina"),
-        ("AT", "Austria"),
-        ("AU", "Australia"),
-        ("BE", "Belgium"),
-        ("BO", "Bolivia"),
-        ("BR", "Brazil"),
-        ("CA", "Canada"),
-        ("CH", "Switzerland"),
-        ("CL", "Chile"),
-        ("CN", "China"),
-        ("CO", "Colombia"),
-        ("CR", "Costa Rica"),
-        ("CU", "Cuba"),
-        ("CZ", "Czechia"),
-        ("DE", "Germany"),
-        ("DK", "Denmark"),
-        ("DO", "Dominican Republic"),
-        ("EC", "Ecuador"),
-        ("EE", "Estonia"),
-        ("EG", "Egypt"),
-        ("ES", "Spain"),
-        ("FI", "Finland"),
-        ("FR", "France"),
-        ("GB", "United Kingdom"),
-        ("GR", "Greece"),
-        ("GT", "Guatemala"),
-        ("HN", "Honduras"),
-        ("HR", "Croatia"),
-        ("HU", "Hungary"),
-        ("ID", "Indonesia"),
-        ("IE", "Ireland"),
-        ("IL", "Israel"),
-        ("IN", "India"),
-        ("IS", "Iceland"),
-        ("IT", "Italy"),
-        ("JP", "Japan"),
-        ("KR", "South Korea"),
-        ("LT", "Lithuania"),
-        ("LU", "Luxembourg"),
-        ("LV", "Latvia"),
-        ("MA", "Morocco"),
-        ("MX", "Mexico"),
-        ("NI", "Nicaragua"),
-        ("NL", "Netherlands"),
-        ("NO", "Norway"),
-        ("NZ", "New Zealand"),
-        ("PA", "Panama"),
-        ("PE", "Peru"),
-        ("PL", "Poland"),
-        ("PT", "Portugal"),
-        ("PY", "Paraguay"),
-        ("RO", "Romania"),
-        ("SE", "Sweden"),
-        ("SG", "Singapore"),
-        ("SI", "Slovenia"),
-        ("SK", "Slovakia"),
-        ("SV", "El Salvador"),
-        ("TR", "Turkey"),
-        ("UA", "Ukraine"),
-        ("US", "United States"),
-        ("UY", "Uruguay"),
-        ("VE", "Venezuela"),
+        ("AD", "Andorra"), ("AR", "Argentina"), ("AT", "Austria"), ("AU", "Australia"),
+        ("BE", "Belgium"), ("BO", "Bolivia"), ("BR", "Brazil"), ("CA", "Canada"),
+        ("CH", "Switzerland"), ("CL", "Chile"), ("CN", "China"), ("CO", "Colombia"),
+        ("CR", "Costa Rica"), ("CU", "Cuba"), ("CZ", "Czechia"), ("DE", "Germany"),
+        ("DK", "Denmark"), ("DO", "Dominican Republic"), ("EC", "Ecuador"),
+        ("EE", "Estonia"), ("EG", "Egypt"), ("ES", "Spain"), ("FI", "Finland"),
+        ("FR", "France"), ("GB", "United Kingdom"), ("GR", "Greece"), ("GT", "Guatemala"),
+        ("HN", "Honduras"), ("HR", "Croatia"), ("HU", "Hungary"), ("ID", "Indonesia"),
+        ("IE", "Ireland"), ("IL", "Israel"), ("IN", "India"), ("IS", "Iceland"),
+        ("IT", "Italy"), ("JP", "Japan"), ("KR", "South Korea"), ("LT", "Lithuania"),
+        ("LU", "Luxembourg"), ("LV", "Latvia"), ("MA", "Morocco"), ("MX", "Mexico"),
+        ("NI", "Nicaragua"), ("NL", "Netherlands"), ("NO", "Norway"), ("NZ", "New Zealand"),
+        ("PA", "Panama"), ("PE", "Peru"), ("PL", "Poland"), ("PT", "Portugal"),
+        ("PY", "Paraguay"), ("RO", "Romania"), ("SE", "Sweden"), ("SG", "Singapore"),
+        ("SI", "Slovenia"), ("SK", "Slovakia"), ("SV", "El Salvador"), ("TR", "Turkey"),
+        ("UA", "Ukraine"), ("US", "United States"), ("UY", "Uruguay"), ("VE", "Venezuela"),
         ("ZA", "South Africa"),
     ];
     for (code, name) in countries {
@@ -928,22 +699,11 @@ async fn seed_countries() -> Result<(), AppError> {
     }
     // Spanish states (provinces abbreviated set) for checkout testing.
     let states: &[(&str, &str)] = &[
-        ("AN", "Andalusia"),
-        ("AR", "Aragon"),
-        ("AS", "Asturias"),
-        ("CB", "Cantabria"),
-        ("CM", "Castile-La Mancha"),
-        ("CL", "Castile and Leon"),
-        ("CT", "Catalonia"),
-        ("EX", "Extremadura"),
-        ("GA", "Galicia"),
-        ("IB", "Balearic Islands"),
-        ("MC", "Murcia"),
-        ("MD", "Madrid"),
-        ("NC", "Navarre"),
-        ("PV", "Basque Country"),
-        ("RI", "La Rioja"),
-        ("VC", "Valencian Community"),
+        ("AN", "Andalusia"), ("AR", "Aragon"), ("AS", "Asturias"), ("CB", "Cantabria"),
+        ("CM", "Castile-La Mancha"), ("CL", "Castile and Leon"), ("CT", "Catalonia"),
+        ("EX", "Extremadura"), ("GA", "Galicia"), ("IB", "Balearic Islands"),
+        ("MC", "Murcia"), ("MD", "Madrid"), ("NC", "Navarre"), ("PV", "Basque Country"),
+        ("RI", "La Rioja"), ("VC", "Valencian Community"),
     ];
     for (code, name) in states {
         insert_ignore(
@@ -958,21 +718,13 @@ async fn seed_countries() -> Result<(), AppError> {
 
 async fn seed_admin(config: &Value) -> Result<(), AppError> {
     let stamp = now();
-    let email = config["admin_email"]
-        .as_str()
-        .unwrap_or("admin@example.com");
+    let email = config["admin_email"].as_str().unwrap_or("admin@example.com");
     let password = config["admin_password"].as_str().unwrap_or("admin123");
     let hash = bcrypt::hash(password, bcrypt::DEFAULT_COST).map_err(internal)?;
 
     insert_ignore(
         "roles",
-        &[
-            "name",
-            "description",
-            "permission_type",
-            "created_at",
-            "updated_at",
-        ],
+        &["name", "description", "permission_type", "created_at", "updated_at"],
         &[
             json!("Administrator"),
             json!("Admin role"),
@@ -990,11 +742,12 @@ async fn seed_admin(config: &Value) -> Result<(), AppError> {
             .await
             .map_err(internal)?;
 
-    let existing: Option<(i64,)> = sqlx::query_as("SELECT `id` FROM `admins` WHERE `email` = ?")
-        .bind(email)
-        .fetch_optional(pool)
-        .await
-        .map_err(internal)?;
+    let existing: Option<(i64,)> =
+        sqlx::query_as("SELECT `id` FROM `admins` WHERE `email` = ?")
+            .bind(email)
+            .fetch_optional(pool)
+            .await
+            .map_err(internal)?;
     if existing.is_none() {
         sqlx::query(
             "INSERT INTO `admins` (`name`, `email`, `password`, `status`, `role_id`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -1057,12 +810,13 @@ async fn set_attr(product_id: i64, code: &str, value: Value) {
         return;
     }
     let Ok(pool) = pool() else { return };
-    let attribute_type =
-        sqlx::query_scalar::<_, String>("SELECT `type` FROM `attributes` WHERE `id` = ?")
-            .bind(attribute_id)
-            .fetch_one(pool)
-            .await
-            .unwrap_or_else(|_| "text".to_string());
+    let attribute_type = sqlx::query_scalar::<_, String>(
+        "SELECT `type` FROM `attributes` WHERE `id` = ?",
+    )
+    .bind(attribute_id)
+    .fetch_one(pool)
+    .await
+    .unwrap_or_else(|_| "text".to_string());
 
     let mut row = json!({"product_id": product_id, "attribute_id": attribute_id});
     match attribute_type.as_str() {
@@ -1214,18 +968,23 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
         ("EZ-MUG-01", "Ceramic Coffee Mug", "home", 14.99, 3, "350 ml stoneware mug.", "A generous 350 ml stoneware mug with a matte glaze. Dishwasher and microwave safe."),
         ("EZ-LAMP-01", "Minimal Desk Lamp", "home", 49.99, 3, "LED desk lamp with touch dimming.", "Three light temperatures, touch dimming and a slim aluminium body."),
     ];
-    let category_ids: Vec<i64> =
-        sqlx::query_scalar("SELECT `id` FROM `categories` WHERE `parent_id` = 1 ORDER BY `id`")
-            .fetch_all(pool)
-            .await
-            .map_err(internal)?
-            .into_iter()
-            .filter_map(Some)
-            .collect();
+    let category_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT `id` FROM `categories` WHERE `parent_id` = 1 ORDER BY `id`",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(internal)?
+    .into_iter()
+    .filter_map(Some)
+    .collect();
 
     let mut index = 0usize;
     for (sku, name, slug, price, color_option, short_description, description) in products {
-        let category_id = category_ids.iter().find(|_| true).copied().unwrap_or(1);
+        let category_id = category_ids
+            .iter()
+            .find(|_| true)
+            .copied()
+            .unwrap_or(1);
         let _ = slug;
         // Find the category id by slug translation.
         let category_id: i64 = sqlx::query_scalar(
@@ -1308,12 +1067,7 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
     set_attr(parent_id, "new", json!(1)).await;
     set_attr(parent_id, "visible_individually", json!(1)).await;
     set_attr(parent_id, "price", json!(99.99)).await;
-    set_attr(
-        parent_id,
-        "short_description",
-        json!("Lightweight running sneaker."),
-    )
-    .await;
+    set_attr(parent_id, "short_description", json!("Lightweight running sneaker.")).await;
     set_attr(parent_id, "description", json!("Cushioned midsole, breathable mesh upper and a grippy outsole. Available in three colors.")).await;
 
     let _ = sqlx::query(
@@ -1348,12 +1102,7 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
             .await
             .map_err(internal)?;
         set_attr(variant_id, "sku", json!(variant_sku)).await;
-        set_attr(
-            variant_id,
-            "name",
-            json!(format!("Running Sneaker - {color_name}")),
-        )
-        .await;
+        set_attr(variant_id, "name", json!(format!("Running Sneaker - {color_name}"))).await;
         set_attr(variant_id, "status", json!(1)).await;
         set_attr(variant_id, "price", json!(price)).await;
         set_attr(variant_id, "color", json!(color_option_id)).await;
@@ -1380,13 +1129,14 @@ async fn seed_demo_catalog() -> Result<(), AppError> {
     .await;
 
     // Materialize product_flat + price/inventory indices for the shop listing.
-    let product_ids: Vec<i64> = sqlx::query_scalar("SELECT `id` FROM `products` ORDER BY `id`")
-        .fetch_all(pool)
-        .await
-        .map_err(internal)?
-        .into_iter()
-        .filter_map(Some)
-        .collect();
+    let product_ids: Vec<i64> =
+        sqlx::query_scalar("SELECT `id` FROM `products` ORDER BY `id`")
+            .fetch_all(pool)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter_map(Some)
+            .collect();
     for product_id in product_ids {
         crate::support::products::refresh_flat(product_id).await;
     }
@@ -1520,11 +1270,12 @@ async fn seed_demo_home() -> Result<(), AppError> {
 /// que el tema de ejemplo tenga contenido propio al activarlo por canal.
 async fn seed_demo_theme_home() -> Result<(), AppError> {
     let pool = pool()?;
-    let existing: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM `theme_sections` WHERE `theme_code` = 'demo'")
-            .fetch_one(pool)
-            .await
-            .map_err(internal)?;
+    let existing: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM `theme_sections` WHERE `theme_code` = 'demo'",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(internal)?;
     if existing > 0 {
         return Ok(());
     }
@@ -1573,11 +1324,7 @@ async fn seed_demo_media() -> Result<(), AppError> {
     let stamp = now();
 
     // Limpieza de índices huérfanos (productos eliminados desde el admin).
-    for table in [
-        "product_flat",
-        "product_price_indices",
-        "product_inventory_indices",
-    ] {
+    for table in ["product_flat", "product_price_indices", "product_inventory_indices"] {
         let _ = sqlx::query(&format!(
             "DELETE FROM `{table}` WHERE `product_id` NOT IN (SELECT `id` FROM `products`)"
         ))
@@ -1586,77 +1333,26 @@ async fn seed_demo_media() -> Result<(), AppError> {
     }
 
     let product_images: &[(&str, &[&str])] = &[
-        (
-            "EZ-WATCH-01",
-            &[
-                "products/watch-78f68494-w900.jpg",
-                "products/watch-2-998015fb-w900.jpg",
-            ],
-        ),
-        (
-            "EZ-HEAD-01",
-            &[
-                "products/headphones-b8797959-w900.jpg",
-                "products/headphones-2-153e21d1-w900.jpg",
-            ],
-        ),
-        (
-            "EZ-TEE-01",
-            &[
-                "products/tshirt-66c74e23-w900.jpg",
-                "products/tshirt-2-4d09831b-w900.jpg",
-            ],
-        ),
-        (
-            "EZ-JEAN-01",
-            &[
-                "products/jeans-55b79845-w900.jpg",
-                "products/jeans-2-1cdbf33d-w900.jpg",
-            ],
-        ),
-        (
-            "EZ-DRESS-01",
-            &[
-                "products/dress-03c291ee-w900.jpg",
-                "products/dress-2-23857d22-w900.jpg",
-            ],
-        ),
-        (
-            "EZ-BAG-01",
-            &[
-                "products/bag-32b55730-w900.jpg",
-                "products/bag-2-638b8fb2-w900.jpg",
-            ],
-        ),
+        ("EZ-WATCH-01", &["products/watch-78f68494-w900.jpg", "products/watch-2-998015fb-w900.jpg"]),
+        ("EZ-HEAD-01", &["products/headphones-b8797959-w900.jpg", "products/headphones-2-153e21d1-w900.jpg"]),
+        ("EZ-TEE-01", &["products/tshirt-66c74e23-w900.jpg", "products/tshirt-2-4d09831b-w900.jpg"]),
+        ("EZ-JEAN-01", &["products/jeans-55b79845-w900.jpg", "products/jeans-2-1cdbf33d-w900.jpg"]),
+        ("EZ-DRESS-01", &["products/dress-03c291ee-w900.jpg", "products/dress-2-23857d22-w900.jpg"]),
+        ("EZ-BAG-01", &["products/bag-32b55730-w900.jpg", "products/bag-2-638b8fb2-w900.jpg"]),
         ("EZ-MUG-01", &["products/mug-c14c7d69-w900.jpg"]),
-        (
-            "EZ-LAMP-01",
-            &[
-                "products/lamp-44c4cab9-w900.jpg",
-                "products/lamp-2-b6194607-w900.jpg",
-            ],
-        ),
-        (
-            "EZ-SNEAKER-01",
-            &[
-                "products/sneaker-dda7917f-w900.jpg",
-                "products/sneaker-2-9d8fc420-w900.jpg",
-            ],
-        ),
+        ("EZ-LAMP-01", &["products/lamp-44c4cab9-w900.jpg", "products/lamp-2-b6194607-w900.jpg"]),
+        ("EZ-SNEAKER-01", &["products/sneaker-dda7917f-w900.jpg", "products/sneaker-2-9d8fc420-w900.jpg"]),
         ("EZ-IMPORT-01", &["products/keyboard-0212cae5-w900.jpg"]),
         ("EZ-IMPORT-02", &["products/camera-7c0690fb-w900.jpg"]),
     ];
 
     for (sku, paths) in product_images {
-        let product_id: Option<i64> =
-            sqlx::query_scalar("SELECT `id` FROM `products` WHERE `sku` = ? LIMIT 1")
-                .bind(sku)
-                .fetch_optional(pool)
-                .await
-                .map_err(internal)?;
-        let Some(product_id) = product_id else {
-            continue;
-        };
+        let product_id: Option<i64> = sqlx::query_scalar("SELECT `id` FROM `products` WHERE `sku` = ? LIMIT 1")
+            .bind(sku)
+            .fetch_optional(pool)
+            .await
+            .map_err(internal)?;
+        let Some(product_id) = product_id else { continue };
         let _ = sqlx::query("DELETE FROM `product_images` WHERE `product_id` = ?")
             .bind(product_id)
             .execute(pool)
@@ -1777,10 +1473,8 @@ async fn seed_demo_attributes() -> Result<(), AppError> {
 /// descuento fijo al carrito, límite 100 usos).
 async fn seed_demo_cart_rules() -> Result<(), AppError> {
     let pool = pool()?;
-    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `cart_rules`")
-        .fetch_one(pool)
-        .await
-        .map_err(internal)?;
+    let existing: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM `cart_rules`").fetch_one(pool).await.map_err(internal)?;
     if existing > 0 {
         return Ok(());
     }
@@ -1796,10 +1490,7 @@ async fn seed_demo_cart_rules() -> Result<(), AppError> {
     .execute(pool)
     .await
     .map_err(internal)?;
-    let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `cart_rules`")
-        .fetch_one(pool)
-        .await
-        .map_err(internal)?;
+    let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `cart_rules`").fetch_one(pool).await.map_err(internal)?;
     if let Some(channel_id) = demo_channel_id().await {
         let _ = db::execute("INSERT OR IGNORE INTO `cart_rule_channels` (`cart_rule_id`, `channel_id`) VALUES (?, ?)", &[Value::from(rule_id), Value::from(channel_id)]).await;
     }
@@ -1817,10 +1508,7 @@ async fn seed_demo_cart_rules() -> Result<(), AppError> {
     .execute(pool)
     .await
     .map_err(internal)?;
-    let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `cart_rules`")
-        .fetch_one(pool)
-        .await
-        .map_err(internal)?;
+    let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `cart_rules`").fetch_one(pool).await.map_err(internal)?;
     if let Some(channel_id) = demo_channel_id().await {
         let _ = db::execute("INSERT OR IGNORE INTO `cart_rule_channels` (`cart_rule_id`, `channel_id`) VALUES (?, ?)", &[Value::from(rule_id), Value::from(channel_id)]).await;
     }
@@ -1844,10 +1532,8 @@ async fn seed_demo_cart_rules() -> Result<(), AppError> {
 /// Regla de catálogo demo: -15% a todos los productos (para el grupo guest).
 async fn seed_demo_catalog_rule() -> Result<(), AppError> {
     let pool = pool()?;
-    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `catalog_rules`")
-        .fetch_one(pool)
-        .await
-        .map_err(internal)?;
+    let existing: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM `catalog_rules`").fetch_one(pool).await.map_err(internal)?;
     if existing > 0 {
         return Ok(());
     }
@@ -1861,10 +1547,7 @@ async fn seed_demo_catalog_rule() -> Result<(), AppError> {
     .execute(pool)
     .await
     .map_err(internal)?;
-    let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `catalog_rules`")
-        .fetch_one(pool)
-        .await
-        .map_err(internal)?;
+    let rule_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `catalog_rules`").fetch_one(pool).await.map_err(internal)?;
     if let Some(channel_id) = demo_channel_id().await {
         let _ = db::execute("INSERT OR IGNORE INTO `catalog_rule_channels` (`catalog_rule_id`, `channel_id`) VALUES (?, ?)", &[Value::from(rule_id), Value::from(channel_id)]).await;
     }
@@ -1881,10 +1564,8 @@ async fn seed_demo_catalog_rule() -> Result<(), AppError> {
 /// Estados y motivos RMA base (los del instalador de Bagisto).
 async fn seed_rma_statuses() -> Result<(), AppError> {
     let pool = pool()?;
-    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `rma_statuses`")
-        .fetch_one(pool)
-        .await
-        .map_err(internal)?;
+    let existing: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM `rma_statuses`").fetch_one(pool).await.map_err(internal)?;
     if existing > 0 {
         return Ok(());
     }
@@ -1965,13 +1646,7 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
     // Clientes demo (contraseña: customer123)
     // ------------------------------------------------------------------
     let customers: &[(i64, &str, &str, &str, &str)] = &[
-        (
-            1,
-            "customer@example.com",
-            "Ana",
-            "García",
-            "Featured Customer",
-        ),
+        (1, "customer@example.com", "Ana", "García", "Featured Customer"),
         (2, "marc@example.com", "Marc", "Puig", "General"),
         (3, "laura@example.com", "Laura", "Ortega", "General"),
     ];
@@ -1991,10 +1666,8 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
         .execute(pool)
         .await
         .map_err(internal)?;
-        let customer_id: i64 = sqlx::query_scalar("SELECT MAX(`id`) FROM `customers`")
-            .fetch_one(pool)
-            .await
-            .map_err(internal)?;
+        let customer_id: i64 =
+            sqlx::query_scalar("SELECT MAX(`id`) FROM `customers`").fetch_one(pool).await.map_err(internal)?;
         customer_ids.push(customer_id);
     }
     let ana = customer_ids[0];
@@ -2005,22 +1678,8 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
     // Direcciones del cliente principal
     // ------------------------------------------------------------------
     let addresses: &[(&str, &str, &str, &str, &str, &str)] = &[
-        (
-            "Calle Mayor 12",
-            "Madrid",
-            "28013",
-            "ES",
-            "Madrid",
-            "600123456",
-        ),
-        (
-            "Rambla 45",
-            "Barcelona",
-            "08002",
-            "ES",
-            "Barcelona",
-            "600987654",
-        ),
+        ("Calle Mayor 12", "Madrid", "28013", "ES", "Madrid", "600123456"),
+        ("Rambla 45", "Barcelona", "08002", "ES", "Barcelona", "600987654"),
     ];
     for (address, city, postcode, country, state, phone) in addresses {
         sqlx::query(
@@ -2055,8 +1714,7 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
 
     // 1) Ana: bolsa + reloj -> factura + envío (completed).
     if p1 > 0 && p2 > 0 {
-        let order_id =
-            demo_order(channel_id, ana, "Ana", "García", &[(p1, 1.0), (p2, 1.0)]).await?;
+        let order_id = demo_order(channel_id, ana, "Ana", "García", &[(p1, 1.0), (p2, 1.0)]).await?;
         if order_id > 0 {
             let _ = crate::support::sales::create_invoice(order_id).await;
             let selected = larust_support::serde_json::Map::new();
@@ -2078,14 +1736,7 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
     }
     // 4) Laura: zapatilla verde (variante configurable) -> factura + envío.
     if variant_green > 0 {
-        let order_id = demo_order(
-            channel_id,
-            laura,
-            "Laura",
-            "Ortega",
-            &[(variant_green, 1.0)],
-        )
-        .await?;
+        let order_id = demo_order(channel_id, laura, "Laura", "Ortega", &[(variant_green, 1.0)]).await?;
         if order_id > 0 {
             let _ = crate::support::sales::create_invoice(order_id).await;
             let selected = larust_support::serde_json::Map::new();
@@ -2117,30 +1768,9 @@ async fn seed_demo_customers_orders() -> Result<(), AppError> {
     // Reseñas aprobadas
     // ------------------------------------------------------------------
     let reviews: &[(i64, &str, &str, i64, &str, &str)] = &[
-        (
-            ana,
-            "Ana García",
-            "Muy práctica",
-            5,
-            "Perfecta para el día a día, caben el portátil y más cosas.",
-            "EZ-BAG-01",
-        ),
-        (
-            marc,
-            "Marc Puig",
-            "Elegante y ligera",
-            4,
-            "El acabado es mejor de lo que esperaba por el precio.",
-            "EZ-WATCH-01",
-        ),
-        (
-            laura,
-            "Laura Ortega",
-            "Cómodas",
-            3,
-            "La talla viene algo justa, pedir una más.",
-            "EZ-SNEAKER-01",
-        ),
+        (ana, "Ana García", "Muy práctica", 5, "Perfecta para el día a día, caben el portátil y más cosas.", "EZ-BAG-01"),
+        (marc, "Marc Puig", "Elegante y ligera", 4, "El acabado es mejor de lo que esperaba por el precio.", "EZ-WATCH-01"),
+        (laura, "Laura Ortega", "Cómodas", 3, "La talla viene algo justa, pedir una más.", "EZ-SNEAKER-01"),
     ];
     for (customer_id, name, title, rating, comment, sku) in reviews {
         if let Ok(Some(product_id)) = demo_product_id(sku).await {

@@ -13,7 +13,11 @@ use super::response::{ApiError, ApiResult};
 use super::sales;
 
 fn arg_str(args: &Value, key: &str) -> String {
-    args[key].as_str().map(str::trim).unwrap_or("").to_string()
+    args[key]
+        .as_str()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string()
 }
 
 fn arg_i64(args: &Value, key: &str, default: i64) -> i64 {
@@ -824,7 +828,9 @@ async fn list_customers(args: &Value) -> ApiResult<Value> {
     let mut clauses: Vec<String> = Vec::new();
     let mut binds: Vec<Value> = Vec::new();
     if !search.is_empty() {
-        clauses.push("(`first_name` LIKE ? OR `last_name` LIKE ? OR `email` LIKE ?)".to_string());
+        clauses.push(
+            "(`first_name` LIKE ? OR `last_name` LIKE ? OR `email` LIKE ?)".to_string(),
+        );
         binds.push(Value::String(format!("%{search}%")));
         binds.push(Value::String(format!("%{search}%")));
         binds.push(Value::String(format!("%{search}%")));
@@ -1311,11 +1317,7 @@ async fn low_stock_products(args: &Value) -> ApiResult<Value> {
                AND `pf`.`name` IS NOT NULL AND `pf`.`locale` = ? \
                AND `pf`.`quantity` <= ? \
          GROUP BY `pf`.`product_id` ORDER BY `quantity` ASC, `pf`.`product_id` DESC LIMIT ?",
-        &[
-            Value::String(locale.clone()),
-            Value::from(threshold),
-            Value::from(per_page),
-        ],
+        &[Value::String(locale.clone()), Value::from(threshold), Value::from(per_page)],
     )
     .await?;
     Ok(json!({ "threshold": threshold, "locale": locale, "data": rows }))
@@ -1728,11 +1730,7 @@ fn absolutize_srcset(value: &str, base: &str) -> String {
             let mut parts = candidate.split_whitespace();
             let url = parts.next()?;
             let descriptor = parts.collect::<Vec<_>>().join(" ");
-            Some(
-                format!("{} {}", absolute_url(url, base), descriptor)
-                    .trim()
-                    .to_string(),
-            )
+            Some(format!("{} {}", absolute_url(url, base), descriptor).trim().to_string())
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -1746,7 +1744,10 @@ fn absolutize_image_map(map: &mut larust_support::serde_json::Map<String, Value>
         map.insert("srcset".into(), json!(absolutize_srcset(srcset, base)));
     }
     if let Some(srcset) = map.get("avif_srcset").and_then(Value::as_str) {
-        map.insert("avif_srcset".into(), json!(absolutize_srcset(srcset, base)));
+        map.insert(
+            "avif_srcset".into(),
+            json!(absolutize_srcset(srcset, base)),
+        );
     }
 }
 
@@ -1764,7 +1765,10 @@ fn absolutize_product(mut product: Value, base: &str) -> Value {
             format!("/product/{url_key}")
         };
         object.insert("url".into(), json!(absolute_url(&path, base)));
-        object.insert("api_url".into(), json!(format!("{base}/api/products/{id}")));
+        object.insert(
+            "api_url".into(),
+            json!(format!("{base}/api/products/{id}")),
+        );
         if let Some(image) = object.get_mut("base_image").and_then(Value::as_object_mut) {
             absolutize_image_map(image, base);
         }
@@ -1864,7 +1868,8 @@ async fn public_categories(ctx: &PublicContext) -> ApiResult<Value> {
         &[Value::String(ctx.locale.clone())],
     )
     .await?;
-    let mut children: std::collections::HashMap<i64, Vec<Value>> = std::collections::HashMap::new();
+    let mut children: std::collections::HashMap<i64, Vec<Value>> =
+        std::collections::HashMap::new();
     let mut seen: std::collections::HashSet<i64> = std::collections::HashSet::new();
     let mut total = 0;
     for row in rows {
@@ -1964,8 +1969,7 @@ async fn public_search_products(ctx: &PublicContext, args: &Value) -> ApiResult<
     let mut data = Vec::new();
     for row in rows {
         if let Some(id) = row["id"].as_i64() {
-            if let Some(card) = products::card_in(id, Some(&ctx.locale), Some(&ctx.currency)).await
-            {
+            if let Some(card) = products::card_in(id, Some(&ctx.locale), Some(&ctx.currency)).await {
                 data.push(absolutize_product(card, &ctx.base_url));
             }
         }
@@ -1990,7 +1994,9 @@ async fn public_get_product(ctx: &PublicContext, args: &Value) -> ApiResult<Valu
         let sku = arg_str(args, "sku");
         let url_key = arg_str(args, "url_key");
         if sku.is_empty() && url_key.is_empty() {
-            return Err(ApiError::bad_request("Provide product_id, sku or url_key."));
+            return Err(ApiError::bad_request(
+                "Provide product_id, sku or url_key.",
+            ));
         }
         product_id = db::select_one(
             "SELECT `pf`.`product_id` AS `id` FROM `product_flat` `pf` \
@@ -2047,8 +2053,11 @@ async fn public_category(ctx: &PublicContext, category_id: i64) -> ApiResult<Val
     } else {
         row
     };
-    let products =
-        public_search_products(ctx, &json!({ "category_id": category_id, "per_page": 8 })).await?;
+    let products = public_search_products(
+        ctx,
+        &json!({ "category_id": category_id, "per_page": 8 }),
+    )
+    .await?;
     Ok(json!({
         "category": {
             "id": row["id"],
@@ -2121,7 +2130,8 @@ async fn public_home(ctx: &PublicContext) -> ApiResult<Value> {
         if let Some(options) = row.get("options").and_then(Value::as_str) {
             row.insert(
                 "options".into(),
-                larust_support::serde_json::from_str::<Value>(options).unwrap_or(Value::Null),
+                larust_support::serde_json::from_str::<Value>(options)
+                    .unwrap_or(Value::Null),
             );
         }
         let mut value = Value::Object(row);
@@ -2219,8 +2229,6 @@ pub async fn call_public_tool(name: &str, args: &Value, ctx: &PublicContext) -> 
         "get_cms_page" => public_cms_page(ctx, args).await,
         "get_home" => public_home(ctx).await,
         "get_site_guide" => Ok(public_site_guide(ctx)),
-        other => Err(ApiError::bad_request(format!(
-            "Unknown public MCP tool: {other}"
-        ))),
+        other => Err(ApiError::bad_request(format!("Unknown public MCP tool: {other}"))),
     }
 }

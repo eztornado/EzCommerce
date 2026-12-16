@@ -29,7 +29,11 @@ async fn save_pivots(rule_id: i64, body: &Value) {
     .await;
     let channels = body["channels"]
         .as_array()
-        .map(|list| list.iter().filter_map(Value::as_i64).collect::<Vec<_>>())
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_i64)
+                .collect::<Vec<_>>()
+        })
         .filter(|list| !list.is_empty())
         .unwrap_or_else(|| vec![1]);
     for channel_id in channels {
@@ -47,7 +51,11 @@ async fn save_pivots(rule_id: i64, body: &Value) {
     .await;
     let groups = body["customer_groups"]
         .as_array()
-        .map(|list| list.iter().filter_map(Value::as_i64).collect::<Vec<_>>())
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_i64)
+                .collect::<Vec<_>>()
+        })
         .filter(|list| !list.is_empty())
         .unwrap_or_else(|| vec![1, 2, 3]);
     for group_id in groups {
@@ -149,70 +157,16 @@ fn cart_rules_grid() -> datagrid::DataGrid {
         alias: "r",
         primary: "r.id",
         columns: vec![
-            datagrid::Column {
-                index: "id",
-                label: "ID",
-                kind: "integer",
-                searchable: false,
-                filterable: true,
-                sortable: true,
-                source: Some("r.id"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "name",
-                label: "Name",
-                kind: "string",
-                searchable: true,
-                filterable: false,
-                sortable: true,
-                source: Some("r.name"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "coupon_type",
-                label: "Coupon",
-                kind: "boolean",
-                searchable: false,
-                filterable: true,
-                sortable: true,
-                source: Some("r.coupon_type"),
-                options: Some(json!([
-                    {"label": "No Coupon", "value": 1}, {"label": "By Coupon", "value": 2},
-                ])),
-            },
-            datagrid::Column {
-                index: "status",
-                label: "Status",
-                kind: "boolean",
-                searchable: false,
-                filterable: true,
-                sortable: true,
-                source: Some("r.status"),
-                options: Some(json!([
-                    {"label": "Active", "value": 1}, {"label": "Inactive", "value": 0},
-                ])),
-            },
-            datagrid::Column {
-                index: "starts_from",
-                label: "From",
-                kind: "date",
-                searchable: false,
-                filterable: false,
-                sortable: true,
-                source: Some("r.starts_from"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "ends_till",
-                label: "To",
-                kind: "date",
-                searchable: false,
-                filterable: false,
-                sortable: true,
-                source: Some("r.ends_till"),
-                options: None,
-            },
+            datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("r.id"), options: None },
+            datagrid::Column { index: "name", label: "Name", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("r.name"), options: None },
+            datagrid::Column { index: "coupon_type", label: "Coupon", kind: "boolean", searchable: false, filterable: true, sortable: true, source: Some("r.coupon_type"), options: Some(json!([
+                {"label": "No Coupon", "value": 1}, {"label": "By Coupon", "value": 2},
+            ])) },
+            datagrid::Column { index: "status", label: "Status", kind: "boolean", searchable: false, filterable: true, sortable: true, source: Some("r.status"), options: Some(json!([
+                {"label": "Active", "value": 1}, {"label": "Inactive", "value": 0},
+            ])) },
+            datagrid::Column { index: "starts_from", label: "From", kind: "date", searchable: false, filterable: false, sortable: true, source: Some("r.starts_from"), options: None },
+            datagrid::Column { index: "ends_till", label: "To", kind: "date", searchable: false, filterable: false, sortable: true, source: Some("r.ends_till"), options: None },
         ],
         joins: Vec::new(),
         where_clauses: Vec::new(),
@@ -278,11 +232,7 @@ impl AdminCartRuleController {
     /// `POST /api/admin/marketing/cart-rules/store`.
     pub async fn store(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(name) = body["name"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        else {
+        let Some(name) = body["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
             return validation_error(vec![("name".into(), "The name field is required.".into())]);
         };
 
@@ -311,7 +261,8 @@ impl AdminCartRuleController {
                 "sort": body["sort"].as_i64().unwrap_or(0),
                 "created_at": now(),
                 "updated_at": now(),
-            }),
+            })
+            ,
         )
         .await
         {
@@ -322,10 +273,7 @@ impl AdminCartRuleController {
         save_pivots(rule_id, &body).await;
         save_primary_coupon(rule_id, &body).await;
 
-        resource(
-            json!({"id": rule_id}),
-            "The cart rule has been created successfully.",
-        )
+        resource(json!({"id": rule_id}), "The cart rule has been created successfully.")
     }
 
     /// `PUT /api/admin/marketing/cart-rules/edit/{id}`.
@@ -351,20 +299,14 @@ impl AdminCartRuleController {
         if body.get("coupon_code").is_some() {
             save_primary_coupon(id, &body).await;
         }
-        resource(
-            json!({"id": id}),
-            "The cart rule has been updated successfully.",
-        )
+        resource(json!({"id": id}), "The cart rule has been updated successfully.")
     }
 
     /// `DELETE /api/admin/marketing/cart-rules/{id}` (cascade limpia pivotes/cupones).
     pub async fn destroy(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("cart_rules", id).await {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The cart rule has been deleted successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The cart rule has been deleted successfully."),
             Err(error) => error.into(),
         }
     }
@@ -398,7 +340,8 @@ impl AdminCartRuleController {
                     "cart_rule_id": id,
                     "created_at": now(),
                     "updated_at": now(),
-                }),
+                })
+                ,
             )
             .await
             .is_ok()
@@ -406,10 +349,7 @@ impl AdminCartRuleController {
                 created += 1;
             }
         }
-        resource(
-            json!({"created": created}),
-            format!("{created} coupons generated."),
-        )
+        resource(json!({"created": created}), format!("{created} coupons generated."))
     }
 
     /// `GET /api/admin/marketing/cart-rules/coupons/{id}` - cupones de la regla.

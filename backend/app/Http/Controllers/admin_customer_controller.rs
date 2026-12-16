@@ -18,84 +18,28 @@ pub struct AdminCustomerController;
 
 pub fn customers_grid() -> datagrid::DataGrid {
     datagrid::DataGrid {
-        table: "customers",
-        alias: "c",
-        primary: "c.id",
-        columns: vec![
-            datagrid::Column {
-                index: "id",
-                label: "ID",
-                kind: "integer",
-                searchable: false,
-                filterable: true,
-                sortable: true,
-                source: Some("c.id"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "first_name",
-                label: "First Name",
-                kind: "string",
-                searchable: true,
-                filterable: false,
-                sortable: true,
-                source: Some("c.first_name"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "last_name",
-                label: "Last Name",
-                kind: "string",
-                searchable: true,
-                filterable: false,
-                sortable: true,
-                source: Some("c.last_name"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "email",
-                label: "Email",
-                kind: "string",
-                searchable: true,
-                filterable: false,
-                sortable: true,
-                source: Some("c.email"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "group",
-                label: "Group",
-                kind: "string",
-                searchable: false,
-                filterable: true,
-                sortable: false,
-                source: Some("cg.name"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "status",
-                label: "Active",
-                kind: "boolean",
-                searchable: false,
-                filterable: true,
-                sortable: true,
-                source: Some("c.status"),
-                options: Some(json!([
+            table: "customers",
+            alias: "c",
+            primary: "c.id",
+            columns: vec![
+                datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("c.id"), options: None },
+                datagrid::Column { index: "first_name", label: "First Name", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("c.first_name"), options: None },
+                datagrid::Column { index: "last_name", label: "Last Name", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("c.last_name"), options: None },
+                datagrid::Column { index: "email", label: "Email", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("c.email"), options: None },
+                datagrid::Column { index: "group", label: "Group", kind: "string", searchable: false, filterable: true, sortable: false, source: Some("cg.name"), options: None },
+                datagrid::Column { index: "status", label: "Active", kind: "boolean", searchable: false, filterable: true, sortable: true, source: Some("c.status"), options: Some(json!([
                     {"label": "Active", "value": 1}, {"label": "Inactive", "value": 0},
-                ])),
-            },
-        ],
-        joins: vec![
-            "LEFT JOIN `customer_groups` `cg` ON `cg`.`id` = `c`.`customer_group_id`".into(),
-        ],
-        where_clauses: Vec::new(),
-        actions: json!([
-            {"title": "View", "method": "GET", "url": "/admin/customers/view/{id}"},
-            {"title": "Delete", "method": "DELETE", "url": "/api/admin/customers/{id}"},
-        ]),
-        mass_actions: Value::Null,
-        formatters: Vec::new(),
-    }
+                ])) },
+            ],
+            joins: vec!["LEFT JOIN `customer_groups` `cg` ON `cg`.`id` = `c`.`customer_group_id`".into()],
+            where_clauses: Vec::new(),
+            actions: json!([
+                {"title": "View", "method": "GET", "url": "/admin/customers/view/{id}"},
+                {"title": "Delete", "method": "DELETE", "url": "/api/admin/customers/{id}"},
+            ]),
+            mass_actions: Value::Null,
+            formatters: Vec::new(),
+        }
 }
 
 impl AdminCustomerController {
@@ -120,6 +64,7 @@ impl AdminCustomerController {
             Err(error) => error.into(),
         }
     }
+
 
     /// `POST /api/admin/customers/store` - create a customer from the panel.
     pub async fn store(admin: auth::Admin, Json(body): Json<Value>) -> Response {
@@ -179,20 +124,13 @@ impl AdminCustomerController {
     }
 
     /// `PUT /api/admin/customers/edit/{id}`.
-    pub async fn update(
-        admin: auth::Admin,
-        Path(id): Path<i64>,
-        Json(body): Json<Value>,
-    ) -> Response {
+    pub async fn update(admin: auth::Admin, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
         let _ = admin;
         let mut row = body.as_object().cloned().unwrap_or_default();
         row.remove("password");
         row.insert("updated_at".into(), json!(db::now_db()));
         match db::update("customers", id, &row).await {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The customer has been updated successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The customer has been updated successfully."),
             Err(error) => error.into(),
         }
     }
@@ -201,10 +139,7 @@ impl AdminCustomerController {
     pub async fn destroy(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("customers", id).await {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The customer has been deleted successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The customer has been deleted successfully."),
             Err(error) => error.into(),
         }
     }
@@ -212,9 +147,12 @@ impl AdminCustomerController {
     /// `POST /api/admin/customers/groups` - list.
     pub async fn groups(admin: auth::Admin) -> Response {
         let _ = admin;
-        let rows = db::select("SELECT * FROM `customer_groups` ORDER BY `id`", &[])
-            .await
-            .unwrap_or_default();
+        let rows = db::select(
+            "SELECT * FROM `customer_groups` ORDER BY `id`",
+            &[],
+        )
+        .await
+        .unwrap_or_default();
         resource(json!(rows), Value::Null)
     }
 
@@ -223,13 +161,7 @@ impl AdminCustomerController {
         let _ = admin;
         let errors: Vec<(String, String)> = ["code", "name"]
             .iter()
-            .filter(|field| {
-                body[**field]
-                    .as_str()
-                    .map(str::trim)
-                    .unwrap_or_default()
-                    .is_empty()
-            })
+            .filter(|field| body[**field].as_str().map(str::trim).unwrap_or_default().is_empty())
             .map(|field| (field.to_string(), format!("The {field} field is required.")))
             .collect();
         if !errors.is_empty() {
@@ -237,18 +169,13 @@ impl AdminCustomerController {
         }
         let taken = db::select_one(
             "SELECT `id` FROM `customer_groups` WHERE `code` = ? LIMIT 1",
-            &[Value::String(
-                body["code"].as_str().unwrap_or_default().trim().to_string(),
-            )],
+            &[Value::String(body["code"].as_str().unwrap_or_default().trim().to_string())],
         )
         .await
         .ok()
         .flatten();
         if taken.is_some() {
-            return validation_error(vec![(
-                "code".into(),
-                "The code has already been taken.".into(),
-            )]);
+            return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
         }
         match db::insert(
             "customer_groups",
@@ -262,10 +189,7 @@ impl AdminCustomerController {
         )
         .await
         {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The customer group has been created successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The customer group has been created successfully."),
             Err(error) => error.into(),
         }
     }
@@ -282,20 +206,14 @@ impl AdminCustomerController {
             return message(StatusCode::NOT_FOUND, "Customer group not found.");
         };
         if group["is_user_defined"].as_i64().unwrap_or(1) == 0 {
-            return message(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "System groups cannot be modified.",
-            );
+            return message(StatusCode::UNPROCESSABLE_ENTITY, "System groups cannot be modified.");
         }
         let mut row = json!({"updated_at": db::now_db()});
         if let Some(name) = body["name"].as_str() {
             row["name"] = json!(name.trim());
         }
         match db::update("customer_groups", id, &row).await {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The customer group has been updated successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The customer group has been updated successfully."),
             Err(error) => error.into(),
         }
     }
@@ -308,16 +226,10 @@ impl AdminCustomerController {
             return message(StatusCode::NOT_FOUND, "Customer group not found.");
         };
         if group["is_user_defined"].as_i64().unwrap_or(1) == 0 {
-            return message(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "System groups cannot be deleted.",
-            );
+            return message(StatusCode::UNPROCESSABLE_ENTITY, "System groups cannot be deleted.");
         }
         match db::delete("customer_groups", id).await {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The customer group has been deleted successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The customer group has been deleted successfully."),
             Err(error) => error.into(),
         }
     }
@@ -352,10 +264,7 @@ impl AdminCustomerController {
         )
         .await
         {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The subscription has been updated.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The subscription has been updated."),
             Err(error) => error.into(),
         }
     }
@@ -369,69 +278,15 @@ impl AdminCustomerController {
             alias: "pr",
             primary: "pr.id",
             columns: vec![
-                datagrid::Column {
-                    index: "id",
-                    label: "ID",
-                    kind: "integer",
-                    searchable: false,
-                    filterable: true,
-                    sortable: true,
-                    source: Some("pr.id"),
-                    options: None,
-                },
-                datagrid::Column {
-                    index: "name",
-                    label: "Author",
-                    kind: "string",
-                    searchable: true,
-                    filterable: false,
-                    sortable: true,
-                    source: Some("pr.name"),
-                    options: None,
-                },
-                datagrid::Column {
-                    index: "title",
-                    label: "Title",
-                    kind: "string",
-                    searchable: true,
-                    filterable: false,
-                    sortable: true,
-                    source: Some("pr.title"),
-                    options: None,
-                },
-                datagrid::Column {
-                    index: "rating",
-                    label: "Rating",
-                    kind: "integer",
-                    searchable: false,
-                    filterable: true,
-                    sortable: true,
-                    source: Some("pr.rating"),
-                    options: None,
-                },
-                datagrid::Column {
-                    index: "status",
-                    label: "Status",
-                    kind: "string",
-                    searchable: false,
-                    filterable: true,
-                    sortable: true,
-                    source: Some("pr.status"),
-                    options: Some(json!([
-                        {"label": "Approved", "value": "approved"}, {"label": "Pending", "value": "pending"},
-                        {"label": "Rejected", "value": "rejected"},
-                    ])),
-                },
-                datagrid::Column {
-                    index: "created_at",
-                    label: "Date",
-                    kind: "date",
-                    searchable: false,
-                    filterable: true,
-                    sortable: true,
-                    source: Some("pr.created_at"),
-                    options: None,
-                },
+                datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("pr.id"), options: None },
+                datagrid::Column { index: "name", label: "Author", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("pr.name"), options: None },
+                datagrid::Column { index: "title", label: "Title", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("pr.title"), options: None },
+                datagrid::Column { index: "rating", label: "Rating", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("pr.rating"), options: None },
+                datagrid::Column { index: "status", label: "Status", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("pr.status"), options: Some(json!([
+                    {"label": "Approved", "value": "approved"}, {"label": "Pending", "value": "pending"},
+                    {"label": "Rejected", "value": "rejected"},
+                ])) },
+                datagrid::Column { index: "created_at", label: "Date", kind: "date", searchable: false, filterable: true, sortable: true, source: Some("pr.created_at"), options: None },
             ],
             joins: Vec::new(),
             where_clauses: Vec::new(),
@@ -463,10 +318,7 @@ impl AdminCustomerController {
         )
         .await
         {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The review status has been updated.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The review status has been updated."),
             Err(error) => error.into(),
         }
     }

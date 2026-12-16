@@ -69,11 +69,7 @@ impl AdminAppearanceController {
     /// `{type, name, sort, status, locale, theme_code?, options: {...}}`.
     pub async fn store(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(kind) = body["type"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        else {
+        let Some(kind) = body["type"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
             return validation_error(vec![("type".into(), "The type field is required.".into())]);
         };
         let allowed = [
@@ -119,7 +115,8 @@ impl AdminAppearanceController {
                 "theme_code": theme_code,
                 "created_at": db::now_db(),
                 "updated_at": db::now_db(),
-            }),
+            })
+            ,
         )
         .await
         {
@@ -127,10 +124,7 @@ impl AdminAppearanceController {
             Err(error) => return error.into(),
         };
         save_translation(section_id, &body).await;
-        resource(
-            json!({"id": section_id}),
-            "The section has been created successfully.",
-        )
+        resource(json!({"id": section_id}), "The section has been created successfully.")
     }
 
     /// `PUT /api/admin/appearance/sections/edit/{id}`.
@@ -144,7 +138,10 @@ impl AdminAppearanceController {
         if exists.is_none() {
             return message(StatusCode::NOT_FOUND, "Section not found.");
         }
-        let mut row = body.as_object().cloned().unwrap_or_default();
+        let mut row = body
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
         row.remove("options");
         row.remove("id");
         row.remove("created_at");
@@ -157,20 +154,14 @@ impl AdminAppearanceController {
             return error.into();
         }
         save_translation(id, &body).await;
-        resource(
-            json!({"id": id}),
-            "The section has been updated successfully.",
-        )
+        resource(json!({"id": id}), "The section has been updated successfully.")
     }
 
     /// `DELETE /api/admin/appearance/sections/{id}`.
     pub async fn destroy(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("theme_sections", id).await {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "The section has been deleted successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "The section has been deleted successfully."),
             Err(error) => error.into(),
         }
     }
@@ -196,10 +187,7 @@ impl AdminAppearanceController {
             )
             .await;
         }
-        resource(
-            Value::Array(Vec::new()),
-            "The sections have been reordered.",
-        )
+        resource(Value::Array(Vec::new()), "The sections have been reordered.")
     }
 
     /// `POST /api/admin/appearance/sections/status/{id}` - `{status: 0|1}`.
@@ -218,10 +206,7 @@ impl AdminAppearanceController {
             ],
         )
         .await;
-        resource(
-            Value::Array(Vec::new()),
-            "The section status has been updated.",
-        )
+        resource(Value::Array(Vec::new()), "The section status has been updated.")
     }
 }
 

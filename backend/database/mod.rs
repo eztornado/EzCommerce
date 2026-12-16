@@ -73,12 +73,13 @@ async fn run(fresh: bool) -> Result<(), AppError> {
             .unwrap_or_default()
             .to_string();
 
-        let applied: Option<(String,)> =
-            sqlx::query_as("SELECT `name` FROM `_migrations` WHERE `name` = ?")
-                .bind(&name)
-                .fetch_optional(pool)
-                .await
-                .map_err(internal)?;
+        let applied: Option<(String,)> = sqlx::query_as(
+            "SELECT `name` FROM `_migrations` WHERE `name` = ?",
+        )
+        .bind(&name)
+        .fetch_optional(pool)
+        .await
+        .map_err(internal)?;
         if applied.is_some() {
             continue;
         }
@@ -147,10 +148,12 @@ async fn drop_all_tables() -> Result<(), AppError> {
                 .collect()
         }
         Backend::Postgres => {
-            let rows = sqlx::query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
-                .fetch_all(pool)
-                .await
-                .map_err(internal)?;
+            let rows = sqlx::query(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
+            )
+            .fetch_all(pool)
+            .await
+            .map_err(internal)?;
             rows.iter()
                 .filter_map(|row| {
                     use sqlx::Row;
@@ -235,10 +238,7 @@ fn sqlite_dialect(sql: &str) -> String {
     sql.replace("DATETIME", "TEXT")
         .replace("DATE", "TEXT")
         .replace("BOOLEAN", "INTEGER")
-        .replace(
-            "BIGINT PRIMARY KEY AUTOINCREMENT",
-            "INTEGER PRIMARY KEY AUTOINCREMENT",
-        )
+        .replace("BIGINT PRIMARY KEY AUTOINCREMENT", "INTEGER PRIMARY KEY AUTOINCREMENT")
 }
 
 fn split_statements(sql: &str) -> Vec<String> {

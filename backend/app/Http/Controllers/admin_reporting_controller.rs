@@ -27,11 +27,14 @@ fn period(query: &HashMap<String, String>) -> (String, String) {
         .get("end")
         .cloned()
         .unwrap_or_else(|| chrono::Utc::now().format("%Y-%m-%d").to_string());
-    let start = query.get("start").cloned().unwrap_or_else(|| {
-        (chrono::Utc::now() - chrono::Duration::days(30))
-            .format("%Y-%m-%d")
-            .to_string()
-    });
+    let start = query
+        .get("start")
+        .cloned()
+        .unwrap_or_else(|| {
+            (chrono::Utc::now() - chrono::Duration::days(30))
+                .format("%Y-%m-%d")
+                .to_string()
+        });
     (format!("{start} 00:00:00"), format!("{end} 23:59:59"))
 }
 
@@ -49,8 +52,7 @@ fn bucket(granularity: &str, label: &str) -> String {
         "week" => {
             // ISO week aproximada desde YYYY-MM-DD.
             if let Ok(date) = chrono::NaiveDate::parse_from_str(label, "%Y-%m-%d") {
-                let monday =
-                    date - chrono::Duration::days(date.weekday().num_days_from_monday() as i64);
+                let monday = date - chrono::Duration::days(date.weekday().num_days_from_monday() as i64);
                 monday.format("%Y-%m-%d").to_string()
             } else {
                 label.chars().take(10).collect()
@@ -66,17 +68,11 @@ fn money(row: &larust_support::serde_json::Map<String, Value>, field: &str) -> f
 
 impl AdminReportingController {
     /// `GET /api/admin/reporting/sales`. `?format=csv` exporta la serie.
-    pub async fn sales(
-        admin: auth::Admin,
-        Query(query): Query<HashMap<String, String>>,
-    ) -> Response {
+    pub async fn sales(admin: auth::Admin, Query(query): Query<HashMap<String, String>>) -> Response {
         let _ = admin;
         let (start, end) = period(&query);
         if query.get("format").map(String::as_str) == Some("csv") {
-            let granularity = query
-                .get("granularity")
-                .map(String::as_str)
-                .unwrap_or("day");
+            let granularity = query.get("granularity").map(String::as_str).unwrap_or("day");
             let group_expr = date_expr(granularity);
             let rows = db::select(
                 &format!(
@@ -102,10 +98,7 @@ impl AdminReportingController {
             }
             return csv_response(&csv, "sales-report.csv");
         }
-        let granularity = query
-            .get("granularity")
-            .map(String::as_str)
-            .unwrap_or("day");
+        let granularity = query.get("granularity").map(String::as_str).unwrap_or("day");
         let group_expr = date_expr(granularity);
 
         let totals = db::select_one(
@@ -174,10 +167,7 @@ impl AdminReportingController {
     }
 
     /// `GET /api/admin/reporting/products` - top por unidades e importe.
-    pub async fn products(
-        admin: auth::Admin,
-        Query(query): Query<HashMap<String, String>>,
-    ) -> Response {
+    pub async fn products(admin: auth::Admin, Query(query): Query<HashMap<String, String>>) -> Response {
         let _ = admin;
         let (start, end) = period(&query);
         let rows = db::select(
@@ -216,10 +206,7 @@ impl AdminReportingController {
     }
 
     /// `GET /api/admin/reporting/customers` - top por gasto.
-    pub async fn customers(
-        admin: auth::Admin,
-        Query(query): Query<HashMap<String, String>>,
-    ) -> Response {
+    pub async fn customers(admin: auth::Admin, Query(query): Query<HashMap<String, String>>) -> Response {
         let _ = admin;
         let (start, end) = period(&query);
         let rows = db::select(
@@ -238,12 +225,8 @@ impl AdminReportingController {
             for row in &rows {
                 csv.push_str(&format!(
                     "{},{},{},{:.2}\n",
-                    format!(
-                        "{} {}",
-                        row["first_name"].as_str().unwrap_or_default(),
-                        row["last_name"].as_str().unwrap_or_default()
-                    )
-                    .trim(),
+                    format!("{} {}", row["first_name"].as_str().unwrap_or_default(), row["last_name"].as_str().unwrap_or_default())
+                        .trim(),
                     row["email"].as_str().unwrap_or_default(),
                     row["orders"].as_i64().unwrap_or(0),
                     row["total"].as_f64().unwrap_or(0.0) / 100.0,

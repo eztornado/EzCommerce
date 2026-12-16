@@ -87,11 +87,7 @@ async fn product_category_ids(product_id: i64) -> Option<Vec<i64>> {
     )
     .await
     .ok()?;
-    Some(
-        rows.iter()
-            .filter_map(|row| row["category_id"].as_i64())
-            .collect(),
-    )
+    Some(rows.iter().filter_map(|row| row["category_id"].as_i64()).collect())
 }
 
 /// Applies the rule action over a price.
@@ -127,17 +123,18 @@ pub async fn apply_to_indices(product_id: i64, regular_price: f64) {
     let groups = db::select("SELECT `id` FROM `customer_groups` ORDER BY `id`", &[])
         .await
         .unwrap_or_default();
-    let channel_id = db::select_one("SELECT `id` FROM `channels` ORDER BY `id` LIMIT 1", &[])
-        .await
-        .ok()
-        .flatten()
-        .and_then(|row| row["id"].as_i64())
-        .unwrap_or(1);
+    let channel_id = db::select_one(
+        "SELECT `id` FROM `channels` ORDER BY `id` LIMIT 1",
+        &[],
+    )
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| row["id"].as_i64())
+    .unwrap_or(1);
 
     for group in groups {
-        let Some(group_id) = group["id"].as_i64() else {
-            continue;
-        };
+        let Some(group_id) = group["id"].as_i64() else { continue };
         let discounted = discounted_price(product_id, regular_price, channel_id, group_id).await;
         if discounted <= 0.0 {
             continue;
@@ -169,9 +166,7 @@ pub async fn reindex_all() -> ApiResult<()> {
     )
     .await?;
     for product in products {
-        let Some(product_id) = product["id"].as_i64() else {
-            continue;
-        };
+        let Some(product_id) = product["id"].as_i64() else { continue };
         let price = db::select_one(
             "SELECT `price` FROM `product_flat` WHERE `product_id` = ? ORDER BY `id` LIMIT 1",
             &[Value::from(product_id)],
@@ -247,7 +242,8 @@ pub async fn insert_rule(
             "sort_order": 0,
             "created_at": now(),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
     save_pivots(rule_id, &json!({})).await;

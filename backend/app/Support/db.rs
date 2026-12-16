@@ -45,7 +45,11 @@ impl AsData for Value {
 }
 
 fn quote_ident(name: &str) -> ApiResult<String> {
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
         return Err(ApiError::bad_request(format!("Invalid identifier: {name}")));
     }
     Ok(match backend() {
@@ -64,20 +68,17 @@ pub async fn table_exists(table: &str) -> ApiResult<bool> {
     let db_pool = read_pool()?;
     let exists: Option<String> = match backend() {
         Backend::Sqlite => {
-            let row =
-                sqlx::query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-                    .bind(table)
-                    .fetch_optional(db_pool)
-                    .await?;
+            let row = sqlx::query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+                .bind(table)
+                .fetch_optional(db_pool)
+                .await?;
             row.and_then(|row| row.try_get::<String, _>(0).ok())
         }
         Backend::Postgres => {
-            let row = sqlx::query(
-                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = $1",
-            )
-            .bind(table)
-            .fetch_optional(db_pool)
-            .await?;
+            let row = sqlx::query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = $1")
+                .bind(table)
+                .fetch_optional(db_pool)
+                .await?;
             row.and_then(|row| row.try_get::<String, _>(0).ok())
         }
         Backend::MySql => {
@@ -136,7 +137,11 @@ fn decode_cell(row: &sqlx::any::AnyRow, index: usize) -> Value {
     if raw.is_null() {
         return Value::Null;
     }
-    let type_name = row.column(index).type_info().name().to_ascii_uppercase();
+    let type_name = row
+        .column(index)
+        .type_info()
+        .name()
+        .to_ascii_uppercase();
 
     let as_string = || row.try_get::<String, _>(index).ok();
     let as_i64 = || row.try_get::<i64, _>(index).ok();
@@ -227,7 +232,9 @@ fn bytes_to_value(bytes: Vec<u8>) -> Value {
         Ok(text) => Value::String(text),
         Err(error) => {
             use base64::Engine;
-            Value::String(base64::engine::general_purpose::STANDARD.encode(error.into_bytes()))
+            Value::String(
+                base64::engine::general_purpose::STANDARD.encode(error.into_bytes()),
+            )
         }
     }
 }
@@ -331,11 +338,7 @@ pub async fn all(table: &str, where_sql: Option<&str>, binds: &[Value]) -> ApiRe
 
 pub async fn find_by_id(table: &str, id: i64) -> ApiResult<Option<RowMap>> {
     let table = quote_table(table)?;
-    select_one(
-        &format!("SELECT * FROM {table} WHERE id = ? LIMIT 1"),
-        &[Value::from(id)],
-    )
-    .await
+    select_one(&format!("SELECT * FROM {table} WHERE id = ? LIMIT 1"), &[Value::from(id)]).await
 }
 
 /// Inserts `data` after dropping unknown/key columns, and returns the new id.
@@ -464,11 +467,7 @@ pub async fn update<D: AsData>(table: &str, id: i64, data: &D) -> ApiResult<u64>
 /// Hard-deletes one row (the source app calls `forceDelete()` everywhere).
 pub async fn delete(table: &str, id: i64) -> ApiResult<u64> {
     let table = quote_table(table)?;
-    execute(
-        &format!("DELETE FROM {table} WHERE id = ?"),
-        &[Value::from(id)],
-    )
-    .await
+    execute(&format!("DELETE FROM {table} WHERE id = ?"), &[Value::from(id)]).await
 }
 
 pub async fn count(table: &str, where_sql: Option<&str>, binds: &[Value]) -> ApiResult<i64> {
@@ -510,17 +509,7 @@ const BOOLEAN_COLUMNS: &[(&str, &[&str])] = &[
     ("users", &["active"]),
     ("patrocinadores", &["active"]),
     ("menus_items", &["active"]),
-    (
-        "custom_models_fields",
-        &[
-            "unique",
-            "nullable",
-            "shortable",
-            "visible",
-            "hidden",
-            "disabled",
-        ],
-    ),
+    ("custom_models_fields", &["unique", "nullable", "shortable", "visible", "hidden", "disabled"]),
     ("roles", &[]),
 ];
 
@@ -540,12 +529,7 @@ pub fn apply_default_casts(table: &str, row: &mut RowMap) {
         }
     }
 
-    for column in [
-        "created_at",
-        "updated_at",
-        "email_verified_at",
-        "deleted_at",
-    ] {
+    for column in ["created_at", "updated_at", "email_verified_at", "deleted_at"] {
         if let Some(Value::String(value)) = row.get(column) {
             let iso = iso_timestamp(value);
             row.insert(column.to_string(), Value::String(iso));
@@ -560,7 +544,13 @@ pub fn apply_default_casts(table: &str, row: &mut RowMap) {
 }
 
 /// Laravel paginator JSON shape (`LengthAwarePaginator`).
-pub fn paginate(rows: Vec<RowMap>, page: i64, per_page: i64, total: i64, path: &str) -> Value {
+pub fn paginate(
+    rows: Vec<RowMap>,
+    page: i64,
+    per_page: i64,
+    total: i64,
+    path: &str,
+) -> Value {
     let last_page = if per_page <= 0 {
         1
     } else {
@@ -595,11 +585,7 @@ pub fn paginate(rows: Vec<RowMap>, page: i64, per_page: i64, total: i64, path: &
         links.push(link);
     }
     links.push(url(
-        if page < last_page {
-            Some(page + 1)
-        } else {
-            None
-        },
+        if page < last_page { Some(page + 1) } else { None },
         "Next &raquo;".to_string(),
     ));
 

@@ -31,8 +31,8 @@ async fn main() -> Result<(), larust_core::AppError> {
 
     if command.as_deref() == Some("queue:work") {
         ezcommerce_api::connect_database().await?;
-        let registry =
-            larust_support::queue::JobRegistry::new().register::<larust_support::mail::MailJob>();
+        let registry = larust_support::queue::JobRegistry::new()
+            .register::<larust_support::mail::MailJob>();
         return larust_support::queue::work(registry).await;
     }
 

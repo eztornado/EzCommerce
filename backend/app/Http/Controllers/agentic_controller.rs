@@ -33,8 +33,7 @@ struct SiteContext {
 }
 
 async fn site_context(query: &HashMap<String, String>, headers: &HeaderMap) -> SiteContext {
-    let channel = core::current_channel(headers)
-        .await
+    let channel = core::current_channel(headers).await
         .map(|channel| channel)
         .unwrap_or_default();
 
@@ -68,11 +67,7 @@ async fn site_context(query: &HashMap<String, String>, headers: &HeaderMap) -> S
         .and_then(|value| value.to_str().ok())
         .map(|value| value.trim().to_string())
         .unwrap_or_else(|| "localhost".to_string());
-    let domain = host_full
-        .split(':')
-        .next()
-        .unwrap_or(&host_full)
-        .to_string();
+    let domain = host_full.split(':').next().unwrap_or(&host_full).to_string();
     let forwarded_proto = headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())
@@ -82,11 +77,7 @@ async fn site_context(query: &HashMap<String, String>, headers: &HeaderMap) -> S
         // Detrás de nginx/production siempre llega X-Forwarded-Proto; en
         // desarrollo local (vite) no y el host es localhost/127.0.0.1.
         let local = domain == "localhost" || domain == "127.0.0.1" || domain.ends_with(".local");
-        if local {
-            "http".into()
-        } else {
-            "https".into()
-        }
+        if local { "http".into() } else { "https".into() }
     });
 
     SiteContext {
@@ -122,11 +113,7 @@ async fn channel_categories(channel_id: i64, locale: &str) -> Vec<(String, i64)>
         .filter_map(|row| {
             let name = row["name"].as_str()?.trim().to_string();
             let id = row["id"].as_i64()?;
-            if name.is_empty() {
-                None
-            } else {
-                Some((name, id))
-            }
+            if name.is_empty() { None } else { Some((name, id)) }
         })
         .collect()
 }
@@ -146,17 +133,12 @@ fn markdown_response(body: String) -> Response {
 impl AgenticController {
     /// `GET /api/llms.txt` — resumen del sitio para LLMs, generado desde el
     /// canal (nombre) y las categorías visibles (enlaces a páginas propias).
-    pub async fn llms_txt(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn llms_txt(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let site = site_context(&query, &headers).await;
-        let channel = core::current_channel(&headers)
-            .await
+        let channel = core::current_channel(&headers).await
             .map(|channel| channel)
             .unwrap_or_default();
-        let categories =
-            channel_categories(channel["id"].as_i64().unwrap_or(1), &site.locale).await;
+        let categories = channel_categories(channel["id"].as_i64().unwrap_or(1), &site.locale).await;
 
         let mut md = String::new();
         md.push_str(&format!("# {}\n\n", site.name));
@@ -172,38 +154,23 @@ impl AgenticController {
         if !categories.is_empty() {
             md.push_str("## Categorías\n\n");
             for (name, id) in &categories {
-                md.push_str(&format!(
-                    "- [{}]({}/category/{})\n",
-                    name, site.base_url, id
-                ));
+                md.push_str(&format!("- [{}]({}/category/{})\n", name, site.base_url, id));
             }
             md.push('\n');
         }
 
         md.push_str("## Enlaces del sitio\n\n");
         md.push_str(&format!("- [Inicio]({}/)\n", site.base_url));
-        md.push_str(&format!(
-            "- [Todos los productos]({}/products)\n",
-            site.base_url
-        ));
+        md.push_str(&format!("- [Todos los productos]({}/products)\n", site.base_url));
         md.push_str(&format!("- [Buscar productos]({}/search)\n", site.base_url));
         md.push_str(&format!("- [Carrito]({}/cart)\n", site.base_url));
         md.push_str(&format!("- [Mi cuenta]({}/account)\n", site.base_url));
         md.push('\n');
 
         md.push_str("## API pública (JSON)\n\n");
-        md.push_str(&format!(
-            "- [Listado de productos]({}/api/products)\n",
-            site.base_url
-        ));
-        md.push_str(&format!(
-            "- [Listado de categorías]({}/api/categories)\n",
-            site.base_url
-        ));
-        md.push_str(&format!(
-            "- [Documentación OpenAPI]({}/api/openapi.json)\n",
-            site.base_url
-        ));
+        md.push_str(&format!("- [Listado de productos]({}/api/products)\n", site.base_url));
+        md.push_str(&format!("- [Listado de categorías]({}/api/categories)\n", site.base_url));
+        md.push_str(&format!("- [Documentación OpenAPI]({}/api/openapi.json)\n", site.base_url));
         md.push('\n');
 
         md.push_str("## MCP público (agentes de IA)\n\n");
@@ -226,10 +193,7 @@ impl AgenticController {
     /// `GET /api/ai-catalog.json` — manifiesto ARD (Agentic Resource
     /// Discovery). Ruta legacy compatible con `.well-known/ai-catalog.json`;
     /// la estándar es `.well-known/ard.json` (mismo documento).
-    pub async fn ai_catalog(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn ai_catalog(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let site = site_context(&query, &headers).await;
         let name = &site.name;
         let base = &site.base_url;
@@ -321,7 +285,9 @@ impl AgenticController {
 
         (
             StatusCode::OK,
-            [(header::CACHE_CONTROL, "public, max-age=3600")],
+            [
+                (header::CACHE_CONTROL, "public, max-age=3600"),
+            ],
             Json(manifest),
         )
             .into_response()

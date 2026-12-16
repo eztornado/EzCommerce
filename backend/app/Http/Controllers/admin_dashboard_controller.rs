@@ -19,11 +19,14 @@ fn period(query: &HashMap<String, String>) -> (String, String, String, String) {
         .get("end")
         .cloned()
         .unwrap_or_else(|| chrono::Utc::now().format("%Y-%m-%d").to_string());
-    let start = query.get("start").cloned().unwrap_or_else(|| {
-        (chrono::Utc::now() - chrono::Duration::days(30))
-            .format("%Y-%m-%d")
-            .to_string()
-    });
+    let start = query
+        .get("start")
+        .cloned()
+        .unwrap_or_else(|| {
+            (chrono::Utc::now() - chrono::Duration::days(30))
+                .format("%Y-%m-%d")
+                .to_string()
+        });
     let start_ts = chrono::NaiveDate::parse_from_str(&start, "%Y-%m-%d")
         .map(|date| date.and_hms_opt(0, 0, 0).unwrap())
         .ok();
@@ -59,10 +62,7 @@ fn progress(current: f64, previous: f64) -> f64 {
 
 impl AdminDashboardController {
     /// `GET /api/admin/dashboard/stats?type=over-all|today|total-sales|top-selling-products|top-customers|stock-threshold-products`
-    pub async fn stats(
-        admin: auth::Admin,
-        Query(query): Query<HashMap<String, String>>,
-    ) -> Response {
+    pub async fn stats(admin: auth::Admin, Query(query): Query<HashMap<String, String>>) -> Response {
         let _ = admin;
         let (start, end, prev_start, prev_end) = period(&query);
         let kind = query.get("type").map(String::as_str).unwrap_or("over-all");
@@ -93,10 +93,7 @@ impl AdminDashboardController {
                 .unwrap_or(0);
                 let orders_previous = db::scalar_i64(
                     "SELECT COUNT(*) FROM `orders` WHERE `created_at` BETWEEN ? AND ?",
-                    &[
-                        Value::String(prev_start.clone()),
-                        Value::String(prev_end.clone()),
-                    ],
+                    &[Value::String(prev_start.clone()), Value::String(prev_end.clone())],
                 )
                 .await
                 .unwrap_or(0);
@@ -108,18 +105,11 @@ impl AdminDashboardController {
                 .unwrap_or(0);
                 let customers_previous = db::scalar_i64(
                     "SELECT COUNT(*) FROM `customers` WHERE `created_at` BETWEEN ? AND ?",
-                    &[
-                        Value::String(prev_start.clone()),
-                        Value::String(prev_end.clone()),
-                    ],
+                    &[Value::String(prev_start.clone()), Value::String(prev_end.clone())],
                 )
                 .await
                 .unwrap_or(0);
-                let avg = if orders_current > 0 {
-                    sales_current / orders_current as f64
-                } else {
-                    0.0
-                };
+                let avg = if orders_current > 0 { sales_current / orders_current as f64 } else { 0.0 };
 
                 json!({
                     "total_sales": {"current": sales_current, "previous": sales_previous, "progress": progress(sales_current, sales_previous)},

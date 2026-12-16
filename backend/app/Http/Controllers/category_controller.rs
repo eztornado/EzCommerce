@@ -20,10 +20,7 @@ fn now() -> String {
 }
 
 /// Builds the category tree of the channel root recursively.
-fn tree_from(
-    root_id: i64,
-    locale: &str,
-) -> std::pin::Pin<Box<dyn Future<Output = Vec<Value>> + Send + '_>> {
+fn tree_from(root_id: i64, locale: &str) -> std::pin::Pin<Box<dyn Future<Output = Vec<Value>> + Send + '_>> {
     Box::pin(async move {
         let children = db::select(
             "SELECT `c`.*, `ct`.`name`, `ct`.`slug`, `ct`.`url_path`, `ct`.`description` \
@@ -56,24 +53,14 @@ fn tree_from(
 
 impl CategoryController {
     /// `GET /api/categories` - paginated list (root children).
-    pub async fn index(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
-        let page = query
-            .get("page")
-            .and_then(|p| p.parse::<i64>().ok())
-            .unwrap_or(1)
-            .max(1);
+    pub async fn index(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
+        let page = query.get("page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(1).max(1);
         let per_page = query
             .get("per_page")
             .and_then(|p| p.parse::<i64>().ok())
             .unwrap_or(12)
             .clamp(1, 100);
-        let locale = query
-            .get("locale")
-            .cloned()
-            .unwrap_or_else(|| "en".to_string());
+        let locale = query.get("locale").cloned().unwrap_or_else(|| "en".to_string());
 
         let channel = match core::current_channel(&headers).await {
             Ok(channel) => channel,
@@ -133,18 +120,12 @@ impl CategoryController {
     }
 
     /// `GET /api/categories/tree` - the visible tree of the channel.
-    pub async fn tree(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn tree(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let channel = match core::current_channel(&headers).await {
             Ok(channel) => channel,
             Err(error) => return error.into(),
         };
-        let locale = query
-            .get("locale")
-            .cloned()
-            .unwrap_or_else(|| "en".to_string());
+        let locale = query.get("locale").cloned().unwrap_or_else(|| "en".to_string());
         let root_id = channel["root_category_id"].as_i64().unwrap_or(1);
         let tree = tree_from(root_id, &locale).await;
         resource(json!(tree), Value::Null)
@@ -152,14 +133,8 @@ impl CategoryController {
 
     /// `GET /api/categories/{id}` - category detail (extension for slug-based
     /// navigation in Flutter).
-    pub async fn show(
-        Query(query): Query<HashMap<String, String>>,
-        Path(id): Path<i64>,
-    ) -> Response {
-        let locale = query
-            .get("locale")
-            .cloned()
-            .unwrap_or_else(|| "en".to_string());
+    pub async fn show(Query(query): Query<HashMap<String, String>>, Path(id): Path<i64>) -> Response {
+        let locale = query.get("locale").cloned().unwrap_or_else(|| "en".to_string());
         let category = db::select_one(
             "SELECT `c`.*, `ct`.`name`, `ct`.`slug`, `ct`.`url_path`, `ct`.`description`, \
                     `ct`.`meta_title`, `ct`.`meta_description` \
@@ -212,11 +187,7 @@ impl CategoryController {
     }
 
     /// `GET /api/categories/max-price/{id?}` - max price for the filter slider.
-    pub async fn max_price(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-        Path(id): Path<i64>,
-    ) -> Response {
+    pub async fn max_price(Query(query): Query<HashMap<String, String>>, headers: HeaderMap, Path(id): Path<i64>) -> Response {
         let _ = headers;
         let channel = match core::current_channel(&headers).await {
             Ok(channel) => channel,

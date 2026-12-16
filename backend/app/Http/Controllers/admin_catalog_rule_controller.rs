@@ -20,71 +20,17 @@ fn catalog_rules_grid() -> datagrid::DataGrid {
         alias: "r",
         primary: "r.id",
         columns: vec![
-            datagrid::Column {
-                index: "id",
-                label: "ID",
-                kind: "integer",
-                searchable: false,
-                filterable: true,
-                sortable: true,
-                source: Some("r.id"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "name",
-                label: "Name",
-                kind: "string",
-                searchable: true,
-                filterable: false,
-                sortable: true,
-                source: Some("r.name"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "action_type",
-                label: "Action",
-                kind: "string",
-                searchable: false,
-                filterable: true,
-                sortable: true,
-                source: Some("r.action_type"),
-                options: Some(json!([
-                    {"label": "To percent", "value": "to_percent"}, {"label": "By percent", "value": "by_percent"},
-                    {"label": "To fixed", "value": "to_fixed"}, {"label": "By fixed", "value": "by_fixed"},
-                ])),
-            },
-            datagrid::Column {
-                index: "status",
-                label: "Status",
-                kind: "boolean",
-                searchable: false,
-                filterable: true,
-                sortable: true,
-                source: Some("r.status"),
-                options: Some(json!([
-                    {"label": "Active", "value": 1}, {"label": "Inactive", "value": 0},
-                ])),
-            },
-            datagrid::Column {
-                index: "starts_from",
-                label: "From",
-                kind: "date",
-                searchable: false,
-                filterable: false,
-                sortable: true,
-                source: Some("r.starts_from"),
-                options: None,
-            },
-            datagrid::Column {
-                index: "ends_till",
-                label: "To",
-                kind: "date",
-                searchable: false,
-                filterable: false,
-                sortable: true,
-                source: Some("r.ends_till"),
-                options: None,
-            },
+            datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("r.id"), options: None },
+            datagrid::Column { index: "name", label: "Name", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("r.name"), options: None },
+            datagrid::Column { index: "action_type", label: "Action", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("r.action_type"), options: Some(json!([
+                {"label": "To percent", "value": "to_percent"}, {"label": "By percent", "value": "by_percent"},
+                {"label": "To fixed", "value": "to_fixed"}, {"label": "By fixed", "value": "by_fixed"},
+            ])) },
+            datagrid::Column { index: "status", label: "Status", kind: "boolean", searchable: false, filterable: true, sortable: true, source: Some("r.status"), options: Some(json!([
+                {"label": "Active", "value": 1}, {"label": "Inactive", "value": 0},
+            ])) },
+            datagrid::Column { index: "starts_from", label: "From", kind: "date", searchable: false, filterable: false, sortable: true, source: Some("r.starts_from"), options: None },
+            datagrid::Column { index: "ends_till", label: "To", kind: "date", searchable: false, filterable: false, sortable: true, source: Some("r.ends_till"), options: None },
         ],
         joins: Vec::new(),
         where_clauses: Vec::new(),
@@ -120,11 +66,7 @@ impl AdminCatalogRuleController {
     /// `POST /api/admin/marketing/catalog-rules/store`.
     pub async fn store(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(name) = body["name"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        else {
+        let Some(name) = body["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
             return validation_error(vec![("name".into(), "The name field is required.".into())]);
         };
         let rule_id = match db::insert(
@@ -142,7 +84,8 @@ impl AdminCatalogRuleController {
                 "sort_order": body["sort"].as_i64().unwrap_or(0),
                 "created_at": db::now_db(),
                 "updated_at": db::now_db(),
-            }),
+            })
+            ,
         )
         .await
         {
@@ -151,10 +94,7 @@ impl AdminCatalogRuleController {
         };
         catalog_rules::save_pivots(rule_id, &body).await;
         let _ = catalog_rules::reindex_all().await;
-        resource(
-            json!({"id": rule_id}),
-            "The catalog rule has been created successfully.",
-        )
+        resource(json!({"id": rule_id}), "The catalog rule has been created successfully.")
     }
 
     /// `PUT /api/admin/marketing/catalog-rules/edit/{id}`.
@@ -176,10 +116,7 @@ impl AdminCatalogRuleController {
         }
         catalog_rules::save_pivots(id, &body).await;
         let _ = catalog_rules::reindex_all().await;
-        resource(
-            json!({"id": id}),
-            "The catalog rule has been updated successfully.",
-        )
+        resource(json!({"id": id}), "The catalog rule has been updated successfully.")
     }
 
     /// `DELETE /api/admin/marketing/catalog-rules/{id}` + reindexado.
@@ -188,10 +125,7 @@ impl AdminCatalogRuleController {
         match db::delete("catalog_rules", id).await {
             Ok(_) => {
                 let _ = catalog_rules::reindex_all().await;
-                resource(
-                    Value::Array(Vec::new()),
-                    "The catalog rule has been deleted successfully.",
-                )
+                resource(Value::Array(Vec::new()), "The catalog rule has been deleted successfully.")
             }
             Err(error) => error.into(),
         }
@@ -201,10 +135,7 @@ impl AdminCatalogRuleController {
     pub async fn reindex(admin: auth::Admin) -> Response {
         let _ = admin;
         match catalog_rules::reindex_all().await {
-            Ok(()) => resource(
-                Value::Array(Vec::new()),
-                "The price indices have been recalculated.",
-            ),
+            Ok(()) => resource(Value::Array(Vec::new()), "The price indices have been recalculated."),
             Err(error) => error.into(),
         }
     }

@@ -38,9 +38,7 @@ pub async fn create_order_from_cart(cart_id: i64) -> ApiResult<Value> {
     cart::collect_totals(cart_id).await?;
     // Frescura de reglas automáticas/cupón en el momento de crear el pedido.
     let _ = super::cart_rules::apply_cart_rules(cart_id).await;
-    let cart = db::find_by_id("cart", cart_id)
-        .await?
-        .unwrap_or_else(db::empty_row);
+    let cart = db::find_by_id("cart", cart_id).await?.unwrap_or_else(db::empty_row);
 
     let items = db::select(
         "SELECT * FROM `cart_items` WHERE `cart_id` = ? AND `parent_id` IS NULL ORDER BY `id`",
@@ -74,8 +72,7 @@ pub async fn create_order_from_cart(cart_id: i64) -> ApiResult<Value> {
     .await?
     .ok_or_else(|| ApiError::unprocessable("Payment method not selected."))?;
 
-    let next_id: i64 =
-        db::scalar_i64("SELECT COALESCE(MAX(`id`), 0) + 1 FROM `orders`", &[]).await?;
+    let next_id: i64 = db::scalar_i64("SELECT COALESCE(MAX(`id`), 0) + 1 FROM `orders`", &[]).await?;
     let increment_id = format!("{next_id:08}");
 
     // Guest checkouts have no cart customer: fall back to the billing email so
@@ -124,22 +121,17 @@ pub async fn create_order_from_cart(cart_id: i64) -> ApiResult<Value> {
             "cart_id": cart_id,
             "created_at": now(),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
 
     // Order addresses.
     for address in &cart_addresses {
         let mut row = address.clone();
-        let address_type = row["address_type"]
-            .as_str()
-            .unwrap_or("cart_shipping")
-            .to_string();
+        let address_type = row["address_type"].as_str().unwrap_or("cart_shipping").to_string();
         row.insert("order_id".into(), json!(order_id));
-        row.insert(
-            "address_type".into(),
-            json!(address_type.replacen("cart_", "order_", 1)),
-        );
+        row.insert("address_type".into(), json!(address_type.replacen("cart_", "order_", 1)));
         row.insert("cart_id".into(), Value::Null);
         row.insert("id".into(), Value::Null);
         row.insert("created_at".into(), json!(now()));
@@ -156,7 +148,8 @@ pub async fn create_order_from_cart(cart_id: i64) -> ApiResult<Value> {
             "method_title": payment["method_title"].clone(),
             "created_at": now(),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
 
@@ -193,7 +186,8 @@ pub async fn create_order_from_cart(cart_id: i64) -> ApiResult<Value> {
                 "additional": item["additional"].clone(),
                 "created_at": now(),
                 "updated_at": now(),
-            }),
+            })
+            ,
         )
         .await?;
 
@@ -205,14 +199,8 @@ pub async fn create_order_from_cart(cart_id: i64) -> ApiResult<Value> {
                 .get("options")
                 .cloned()
                 .unwrap_or_else(|| item["additional"].clone());
-            let booking_from = options
-                .get("booking_from")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let booking_to = options
-                .get("booking_to")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
+            let booking_from = options.get("booking_from").and_then(Value::as_i64).unwrap_or(0);
+            let booking_to = options.get("booking_to").and_then(Value::as_i64).unwrap_or(0);
             let _ = db::insert(
                 "bookings",
                 &json!({
@@ -257,7 +245,8 @@ pub async fn create_order_from_cart(cart_id: i64) -> ApiResult<Value> {
                                 "qty": item["quantity"].as_i64().unwrap_or(0),
                                 "created_at": now(),
                                 "updated_at": now(),
-                            }),
+                            })
+                            ,
                         )
                         .await?;
                     }
@@ -273,7 +262,8 @@ pub async fn create_order_from_cart(cart_id: i64) -> ApiResult<Value> {
     db::update(
         "cart",
         cart_id,
-        &json!({"is_active": 0, "updated_at": now()}),
+        &json!({"is_active": 0, "updated_at": now()})
+            ,
     )
     .await?;
 
@@ -393,26 +383,11 @@ pub async fn order_resource(order_id: i64) -> ApiResult<Value> {
     )
     .await
     .unwrap_or(None);
-    let ordered = totals
-        .as_ref()
-        .and_then(|row| row["ordered"].as_i64())
-        .unwrap_or(0);
-    let invoiced = totals
-        .as_ref()
-        .and_then(|row| row["invoiced"].as_i64())
-        .unwrap_or(0);
-    let shipped = totals
-        .as_ref()
-        .and_then(|row| row["shipped"].as_i64())
-        .unwrap_or(0);
-    let canceled = totals
-        .as_ref()
-        .and_then(|row| row["canceled"].as_i64())
-        .unwrap_or(0);
-    let refunded = totals
-        .as_ref()
-        .and_then(|row| row["refunded"].as_i64())
-        .unwrap_or(0);
+    let ordered = totals.as_ref().and_then(|row| row["ordered"].as_i64()).unwrap_or(0);
+    let invoiced = totals.as_ref().and_then(|row| row["invoiced"].as_i64()).unwrap_or(0);
+    let shipped = totals.as_ref().and_then(|row| row["shipped"].as_i64()).unwrap_or(0);
+    let canceled = totals.as_ref().and_then(|row| row["canceled"].as_i64()).unwrap_or(0);
+    let refunded = totals.as_ref().and_then(|row| row["refunded"].as_i64()).unwrap_or(0);
 
     let status = order["status"].as_str().unwrap_or("pending").to_string();
     let actionable = status != "closed" && status != "fraud";
@@ -428,7 +403,8 @@ pub async fn order_resource(order_id: i64) -> ApiResult<Value> {
     payload["can_ship"] = json!(actionable && !payment_blocked && ordered > shipped + canceled);
     // Cancelar un cobro Stripe ya pagado exige reembolsarlo primero.
     payload["can_cancel"] = json!(actionable && !paid_gateway && ordered != canceled);
-    payload["can_refund"] = json!(actionable && !payment_blocked && ordered != refunded + canceled);
+    payload["can_refund"] =
+        json!(actionable && !payment_blocked && ordered != refunded + canceled);
 
     Ok(payload)
 }
@@ -466,7 +442,8 @@ pub async fn update_order_status(order_id: i64) -> ApiResult<()> {
     db::update(
         "orders",
         order_id,
-        &json!({"status": status, "updated_at": now()}),
+        &json!({"status": status, "updated_at": now()})
+            ,
     )
     .await?;
     Ok(())
@@ -524,7 +501,8 @@ pub async fn create_invoice(order_id: i64) -> ApiResult<RowMap> {
             "order_currency_code": order["order_currency_code"].clone(),
             "created_at": now(),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
 
@@ -575,7 +553,8 @@ pub async fn create_invoice(order_id: i64) -> ApiResult<RowMap> {
                 "base_discount_amount": round2(discount),
                 "created_at": now(),
                 "updated_at": now(),
-            }),
+            })
+            ,
         )
         .await?;
 
@@ -632,7 +611,8 @@ pub async fn create_invoice(order_id: i64) -> ApiResult<RowMap> {
             "discount_amount": round2(discount_total),
             "base_discount_amount": round2(discount_total),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
 
@@ -663,9 +643,7 @@ pub async fn create_invoice(order_id: i64) -> ApiResult<RowMap> {
     .await?;
 
     update_order_status(order_id).await?;
-    db::find_by_id("invoices", invoice_id)
-        .await
-        .map(|invoice| invoice.unwrap_or_else(db::empty_row))
+    db::find_by_id("invoices", invoice_id).await.map(|invoice| invoice.unwrap_or_else(db::empty_row))
 }
 
 /// Cancels the order: returns reserved stock, marks quantities canceled and
@@ -730,7 +708,8 @@ pub async fn cancel_order(order_id: i64) -> ApiResult<()> {
             &json!({
                 "qty_canceled": item["qty_canceled"].as_i64().unwrap_or(0) + qty_to_cancel,
                 "updated_at": now(),
-            }),
+            })
+            ,
         )
         .await?;
     }
@@ -742,7 +721,8 @@ pub async fn cancel_order(order_id: i64) -> ApiResult<()> {
     db::update(
         "orders",
         order_id,
-        &json!({"payment_status": payment_status, "updated_at": now()}),
+        &json!({"payment_status": payment_status, "updated_at": now()})
+            ,
     )
     .await?;
     update_order_status(order_id).await
@@ -781,7 +761,8 @@ pub async fn create_shipment(
             "inventory_source_name": source["name"].clone(),
             "created_at": now(),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
 
@@ -832,7 +813,8 @@ pub async fn create_shipment(
                 "base_total": round2(item["base_price"].as_f64().unwrap_or(0.0) * qty as f64),
                 "created_at": now(),
                 "updated_at": now(),
-            }),
+            })
+            ,
         )
         .await?;
 
@@ -842,7 +824,8 @@ pub async fn create_shipment(
             &json!({
                 "qty_shipped": item["qty_shipped"].as_i64().unwrap_or(0) + qty,
                 "updated_at": now(),
-            }),
+            })
+            ,
         )
         .await?;
 
@@ -852,7 +835,8 @@ pub async fn create_shipment(
     db::update(
         "shipments",
         shipment_id,
-        &json!({"total_qty": total_qty, "status": "shipped", "updated_at": now()}),
+        &json!({"total_qty": total_qty, "status": "shipped", "updated_at": now()})
+        ,
     )
     .await?;
 
@@ -895,8 +879,8 @@ pub async fn refund_preview(
             .get(&item_key)
             .or_else(|| requested.get("all"))
             .and_then(Value::as_i64);
-        let qty_to_refund =
-            item["qty_invoiced"].as_i64().unwrap_or(0) - item["qty_refunded"].as_i64().unwrap_or(0);
+        let qty_to_refund = item["qty_invoiced"].as_i64().unwrap_or(0)
+            - item["qty_refunded"].as_i64().unwrap_or(0);
         let qty = qty_requested.unwrap_or(qty_to_refund).min(qty_to_refund);
         if qty <= 0 {
             continue;
@@ -911,11 +895,13 @@ pub async fn refund_preview(
         discount_total += discount;
     }
 
-    let shipping_amount = order["base_shipping_amount"].as_f64().unwrap_or(0.0)
+    let shipping_amount = order["base_shipping_amount"]
+        .as_f64()
+        .unwrap_or(0.0)
         - order["base_shipping_refunded"].as_f64().unwrap_or(0.0);
-    let base_grand_total = sub_total + tax_total + shipping_amount + adjustment_refund
-        - adjustment_fee
-        - discount_total;
+    let base_grand_total =
+        sub_total + tax_total + shipping_amount + adjustment_refund - adjustment_fee
+            - discount_total;
     let rate = order["exchange_rate"]
         .as_f64()
         .filter(|rate| *rate > 0.0)
@@ -979,7 +965,8 @@ pub async fn create_refund(
             "base_adjustment_fee": round2(adjustment_fee),
             "created_at": now(),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
 
@@ -994,8 +981,8 @@ pub async fn create_refund(
             .get(&item_key)
             .or_else(|| requested.get("all"))
             .and_then(Value::as_i64);
-        let qty_to_refund =
-            item["qty_invoiced"].as_i64().unwrap_or(0) - item["qty_refunded"].as_i64().unwrap_or(0);
+        let qty_to_refund = item["qty_invoiced"].as_i64().unwrap_or(0)
+            - item["qty_refunded"].as_i64().unwrap_or(0);
         let qty = qty_requested.unwrap_or(qty_to_refund).min(qty_to_refund);
         if qty <= 0 {
             continue;
@@ -1003,8 +990,7 @@ pub async fn create_refund(
         let qty_ordered = item["qty_ordered"].as_i64().unwrap_or(1) as f64;
         let price = item["base_price"].as_f64().unwrap_or(0.0);
         let tax = item["base_tax_amount"].as_f64().unwrap_or(0.0) / qty_ordered * qty as f64;
-        let discount =
-            item["base_discount_amount"].as_f64().unwrap_or(0.0) / qty_ordered * qty as f64;
+        let discount = item["base_discount_amount"].as_f64().unwrap_or(0.0) / qty_ordered * qty as f64;
         let total = price * qty as f64;
 
         db::insert(
@@ -1027,7 +1013,8 @@ pub async fn create_refund(
                 "base_discount_amount": round2(discount),
                 "created_at": now(),
                 "updated_at": now(),
-            }),
+            })
+            ,
         )
         .await?;
 
@@ -1080,8 +1067,7 @@ pub async fn create_refund(
 
     let shipping_amount = order["base_shipping_amount"].as_f64().unwrap_or(0.0)
         - order["base_shipping_refunded"].as_f64().unwrap_or(0.0);
-    let grand_total = sub_total + tax_total + shipping_amount + adjustment_refund
-        - adjustment_fee
+    let grand_total = sub_total + tax_total + shipping_amount + adjustment_refund - adjustment_fee
         - discount_total;
 
     let refunded_total =
@@ -1118,7 +1104,8 @@ pub async fn create_refund(
             "discount_amount": round2(discount_total),
             "base_discount_amount": round2(discount_total),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
 
@@ -1383,7 +1370,11 @@ pub async fn mark_payment_failed(order_id: i64, reason: &str) -> ApiResult<()> {
         &json!({"payment_status": "failed", "updated_at": now()}),
     )
     .await?;
-    merge_payment_additional(order_id, json!({"error": reason, "failed_at": now()})).await?;
+    merge_payment_additional(
+        order_id,
+        json!({"error": reason, "failed_at": now()}),
+    )
+    .await?;
     Ok(())
 }
 
@@ -1410,7 +1401,13 @@ pub async fn mark_payment_disputed(
     });
     merge_payment_additional(order_id, data.clone()).await?;
     upsert_order_transaction(
-        order_id, dispute_id, "dispute", status, amount, currency, data,
+        order_id,
+        dispute_id,
+        "dispute",
+        status,
+        amount,
+        currency,
+        data,
     )
     .await?;
     Ok(())
@@ -1491,7 +1488,13 @@ pub async fn mark_dispute_closed(
     });
     merge_payment_additional(order_id, data.clone()).await?;
     upsert_order_transaction(
-        order_id, dispute_id, "dispute", status, amount, currency, data,
+        order_id,
+        dispute_id,
+        "dispute",
+        status,
+        amount,
+        currency,
+        data,
     )
     .await?;
     let payment_status = match status {
@@ -1511,8 +1514,5 @@ pub async fn mark_dispute_closed(
 /// Siguiente número correlativo de un documento de ventas (facturas y
 /// reembolsos usan increment_id con prefijo propio).
 async fn document_seq(table: &str) -> i64 {
-    db::scalar_i64(&format!("SELECT COUNT(*) FROM `{table}`"), &[])
-        .await
-        .unwrap_or(0)
-        + 1
+    db::scalar_i64(&format!("SELECT COUNT(*) FROM `{table}`"), &[]).await.unwrap_or(0) + 1
 }

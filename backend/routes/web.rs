@@ -20,10 +20,7 @@ pub fn routes() -> Router {
         .get("/llms.txt", AgenticController::llms_txt)
         .get("/ai-catalog.json", AgenticController::ai_catalog)
         .get("/.well-known/ard.json", AgenticController::ai_catalog)
-        .get(
-            "/.well-known/ai-catalog.json",
-            AgenticController::ai_catalog,
-        )
+        .get("/.well-known/ai-catalog.json", AgenticController::ai_catalog)
 }
 
 async fn index() -> Json<larust_support::serde_json::Value> {

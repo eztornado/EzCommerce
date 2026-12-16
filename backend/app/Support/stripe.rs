@@ -53,12 +53,18 @@ async fn resolve(env_name: &str, field: &str, channel_code: &str) -> String {
     if let Some(value) = env_value(env_name) {
         return value;
     }
-    config_value(field, channel_code).await.unwrap_or_default()
+    config_value(field, channel_code)
+        .await
+        .unwrap_or_default()
 }
 
 fn is_enabled(value: Option<&str>) -> bool {
     matches!(
-        value.unwrap_or("").trim().to_ascii_lowercase().as_str(),
+        value
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
         "1" | "true" | "on" | "yes"
     )
 }
@@ -101,18 +107,18 @@ pub async fn load(channel_code: &str) -> StripeConfig {
     let title = config_value("sales.payment_methods.stripe.title", channel_code)
         .await
         .unwrap_or_else(|| "Card payment (Stripe)".to_string());
-    let description = config_value("sales.payment_methods.stripe.description", channel_code)
-        .await
-        .unwrap_or_else(|| "Pay securely with your credit or debit card.".to_string());
-    let capture_method = config_value("sales.payment_methods.stripe.capture_method", channel_code)
-        .await
-        .unwrap_or_else(|| "automatic".to_string());
-    let statement_descriptor = config_value(
-        "sales.payment_methods.stripe.statement_descriptor",
-        channel_code,
-    )
-    .await
-    .unwrap_or_default();
+    let description =
+        config_value("sales.payment_methods.stripe.description", channel_code)
+            .await
+            .unwrap_or_else(|| "Pay securely with your credit or debit card.".to_string());
+    let capture_method =
+        config_value("sales.payment_methods.stripe.capture_method", channel_code)
+            .await
+            .unwrap_or_else(|| "automatic".to_string());
+    let statement_descriptor =
+        config_value("sales.payment_methods.stripe.statement_descriptor", channel_code)
+            .await
+            .unwrap_or_default();
 
     StripeConfig {
         active,
@@ -171,8 +177,7 @@ fn encode_form(fields: &[(String, String)]) -> String {
 fn is_zero_decimal(currency: &str) -> bool {
     matches!(
         currency,
-        "BIF"
-            | "CLP"
+        "BIF" | "CLP"
             | "DJF"
             | "GNF"
             | "JPY"
@@ -285,12 +290,20 @@ pub async fn create_checkout_session(order: &Value, origin: &str) -> ApiResult<V
         .trim_end_matches('/')
         .to_string();
     let increment_id = order["increment_id"].as_str().unwrap_or_default();
-    let success_url =
-        format!("{origin}/checkout/success/{order_id}?session_id={{CHECKOUT_SESSION_ID}}");
+    let success_url = format!(
+        "{origin}/checkout/success/{order_id}?session_id={{CHECKOUT_SESSION_ID}}"
+    );
     let cancel_url = format!("{origin}{api_prefix}/checkout/onepage/stripe/cancel/{order_id}");
     let description = format!("Order #{increment_id}");
 
-    let line_items = checkout_line_items(order, order_id, &currency, &config, increment_id).await?;
+    let line_items = checkout_line_items(
+        order,
+        order_id,
+        &currency,
+        &config,
+        increment_id,
+    )
+    .await?;
     let mut fields: Vec<(String, String)> = vec![
         ("mode".into(), "payment".into()),
         ("success_url".into(), success_url),
@@ -370,10 +383,7 @@ pub async fn create_checkout_session(order: &Value, origin: &str) -> ApiResult<V
 
 fn single_line_item(amount_minor: i64, currency: &str, description: &str) -> Vec<(String, String)> {
     vec![
-        (
-            "line_items[0][price_data][currency]".into(),
-            currency.to_string(),
-        ),
+        ("line_items[0][price_data][currency]".into(), currency.to_string()),
         (
             "line_items[0][price_data][unit_amount]".into(),
             amount_minor.max(0).to_string(),
@@ -448,8 +458,8 @@ async fn checkout_line_items(
     let mut items_minor = 0i64;
     let mut index = 0usize;
     for item in &items {
-        let qty =
-            item["qty_ordered"].as_i64().unwrap_or(0) - item["qty_canceled"].as_i64().unwrap_or(0);
+        let qty = item["qty_ordered"].as_i64().unwrap_or(0)
+            - item["qty_canceled"].as_i64().unwrap_or(0);
         let unit = minor_units(item["price"].as_f64().unwrap_or(0.0), currency);
         if qty <= 0 || unit <= 0 {
             continue;
@@ -467,17 +477,16 @@ async fn checkout_line_items(
             format!("line_items[{index}][price_data][product_data][name]"),
             name.to_string(),
         ));
-        if let Some(sku) = item["sku"]
-            .as_str()
-            .map(str::trim)
-            .filter(|sku| !sku.is_empty())
-        {
+        if let Some(sku) = item["sku"].as_str().map(str::trim).filter(|sku| !sku.is_empty()) {
             fields.push((
                 format!("line_items[{index}][price_data][product_data][description]"),
                 sku.to_string(),
             ));
         }
-        fields.push((format!("line_items[{index}][quantity]"), qty.to_string()));
+        fields.push((
+            format!("line_items[{index}][quantity]"),
+            qty.to_string(),
+        ));
         items_minor += unit * qty;
         index += 1;
     }
@@ -502,18 +511,31 @@ async fn checkout_line_items(
         index += 1;
     };
     let tax_minor = minor_units(order["tax_amount"].as_f64().unwrap_or(0.0), currency);
-    let shipping_minor = minor_units(order["shipping_amount"].as_f64().unwrap_or(0.0), currency);
+    let shipping_minor = minor_units(
+        order["shipping_amount"].as_f64().unwrap_or(0.0),
+        currency,
+    );
     append_line("Tax", tax_minor);
     append_line("Shipping", shipping_minor);
     drop(append_line);
 
-    let discount_minor = minor_units(order["discount_amount"].as_f64().unwrap_or(0.0), currency);
+    let discount_minor = minor_units(
+        order["discount_amount"].as_f64().unwrap_or(0.0),
+        currency,
+    );
     let expected = items_minor + tax_minor + shipping_minor - discount_minor;
     if index == 0 || expected != grand_minor {
         return Ok(fallback());
     }
     if discount_minor > 0 {
-        match create_discount_coupon(config, order_id, increment_id, discount_minor, currency).await
+        match create_discount_coupon(
+            config,
+            order_id,
+            increment_id,
+            discount_minor,
+            currency,
+        )
+        .await
         {
             Ok(coupon) if !coupon.is_empty() => {
                 fields.push(("discounts[0][coupon]".into(), coupon));
@@ -539,7 +561,10 @@ pub async fn retrieve_checkout_session(
 
 /// Expires a hosted Checkout Session so it cannot be paid after the customer
 /// canceled and the order was released.
-pub async fn expire_checkout_session(config: &StripeConfig, session_id: &str) -> ApiResult<Value> {
+pub async fn expire_checkout_session(
+    config: &StripeConfig,
+    session_id: &str,
+) -> ApiResult<Value> {
     stripe_request(
         reqwest::Method::POST,
         &format!("/checkout/sessions/{}/expire", encode(session_id)),
@@ -627,7 +652,10 @@ pub async fn refund_payment(
 }
 
 /// Captures a PaymentIntent authorized with manual capture.
-pub async fn capture_payment_intent(order_id: i64, payment_intent_id: &str) -> ApiResult<Value> {
+pub async fn capture_payment_intent(
+    order_id: i64,
+    payment_intent_id: &str,
+) -> ApiResult<Value> {
     let order = db::find_by_id("orders", order_id)
         .await?
         .ok_or_else(|| ApiError::not_found("Order not found"))?;
@@ -639,7 +667,10 @@ pub async fn capture_payment_intent(order_id: i64, payment_intent_id: &str) -> A
     }
     stripe_request(
         reqwest::Method::POST,
-        &format!("/payment_intents/{}/capture", encode(payment_intent_id)),
+        &format!(
+            "/payment_intents/{}/capture",
+            encode(payment_intent_id)
+        ),
         &config.secret_key,
         Some(String::new()),
     )

@@ -207,24 +207,17 @@ pub async fn context_payload(
 
     // Tasa de la moneda activa respecto a la base (presentación client-side
     // en carrito/checkout; el catálogo ya viene convertido).
-    let base_code = base_currency(&channel)
-        .await
-        .map(|c| c["code"].clone())
-        .unwrap_or(Value::Null);
+    let base_code = base_currency(&channel).await.map(|c| c["code"].clone()).unwrap_or(Value::Null);
     let exchange_rate = match (&base_code, currency["code"].as_str()) {
         (Value::String(base), Some(code)) => exchange_rate(base, code).await,
         _ => 1.0,
     };
 
-    let header_offer = get_config_data(
-        "general.content.header_offer",
-        channel["code"].as_str(),
-        locale["code"].as_str(),
-    )
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or(Value::Null);
+    let header_offer = get_config_data("general.content.header_offer", channel["code"].as_str(), locale["code"].as_str())
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(Value::Null);
 
     // Idioma de la interfaz (tienda + panel). Se configura en
     // `general.general.locale_options.ui_locale`; si no hay valor se usa el

@@ -27,11 +27,7 @@ async fn listing(
     locale_code: Option<&str>,
     currency_code: Option<&str>,
 ) -> (Vec<Value>, Value) {
-    let page = query
-        .get("page")
-        .and_then(|p| p.parse::<i64>().ok())
-        .unwrap_or(1)
-        .max(1);
+    let page = query.get("page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(1).max(1);
     let per_page = query
         .get("per_page")
         .or_else(|| query.get("limit"))
@@ -59,26 +55,20 @@ async fn listing(
 
     // Filtros de precio en la moneda del visitante -> convertir a base.
     let base_code = core::base_currency_code().await;
-    let price_filter =
-        |amount: f64| -> std::pin::Pin<Box<dyn std::future::Future<Output = f64> + Send>> {
-            let base_code = base_code.clone();
-            let currency_code = currency_code.map(str::to_string);
-            Box::pin(async move {
-                match (&currency_code, &base_code) {
-                    (Some(code), Some(base)) if code != base => {
-                        core::convert_to_base(amount, base, code).await
-                    }
-                    _ => amount,
+    let price_filter = |amount: f64| -> std::pin::Pin<Box<dyn std::future::Future<Output = f64> + Send>> {
+        let base_code = base_code.clone();
+        let currency_code = currency_code.map(str::to_string);
+        Box::pin(async move {
+            match (&currency_code, &base_code) {
+                (Some(code), Some(base)) if code != base => {
+                    core::convert_to_base(amount, base, code).await
                 }
-            })
-        };
+                _ => amount,
+            }
+        })
+    };
 
-    if let Some(search) = query
-        .get("query")
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|q| !q.is_empty())
-    {
+    if let Some(search) = query.get("query").map(String::as_str).map(str::trim).filter(|q| !q.is_empty()) {
         // Sinónimos del término (Search SEO): `zapatos` incluye `zapatillas,
         // shoes` — se busca por cada término con OR.
         let mut terms = vec![search.to_string()];
@@ -198,21 +188,8 @@ async fn listing(
     for (key, value) in query {
         if matches!(
             key.as_str(),
-            "query"
-                | "category_id"
-                | "category"
-                | "sort"
-                | "page"
-                | "per_page"
-                | "limit"
-                | "price_min"
-                | "price_max"
-                | "locale"
-                | "currency"
-                | "channel"
-                | "new"
-                | "featured"
-                | "search"
+            "query" | "category_id" | "category" | "sort" | "page" | "per_page" | "limit" | "price_min"
+                | "price_max" | "locale" | "currency" | "channel" | "new" | "featured" | "search"
         ) {
             continue;
         }
@@ -337,15 +314,17 @@ impl ProductController {
                 .flatten();
                 let by_key = match localized {
                     Some(row) => Some(row),
-                    None => db::select_one(
-                        "SELECT `pf`.`product_id`, `p`.`parent_id` FROM `product_flat` `pf` \
+                    None => {
+                        db::select_one(
+                            "SELECT `pf`.`product_id`, `p`.`parent_id` FROM `product_flat` `pf` \
                              INNER JOIN `products` `p` ON `p`.`id` = `pf`.`product_id` \
                              WHERE `pf`.`url_key` = ? ORDER BY `pf`.`id` DESC LIMIT 1",
-                        &[Value::String(id_or_key.clone())],
-                    )
-                    .await
-                    .ok()
-                    .flatten(),
+                            &[Value::String(id_or_key.clone())],
+                        )
+                        .await
+                        .ok()
+                        .flatten()
+                    }
                 };
                 // URL rewrites: request_path -> target_path (Search SEO).
                 let by_key = match by_key {
@@ -358,9 +337,7 @@ impl ProductController {
                         .await
                         .ok()
                         .flatten();
-                        let Some(target) =
-                            rewrite.and_then(|row| row["target_path"].as_str().map(str::to_string))
-                        else {
+                        let Some(target) = rewrite.and_then(|row| row["target_path"].as_str().map(str::to_string)) else {
                             return message(StatusCode::NOT_FOUND, "Product not found.");
                         };
                         let target_slug = target
@@ -401,8 +378,7 @@ impl ProductController {
         headers: HeaderMap,
     ) -> Response {
         let (locale, currency) = resolve_shop_context(&query, &headers).await;
-        let cards =
-            products::associations_in(id, "related", locale.as_deref(), currency.as_deref()).await;
+        let cards = products::associations_in(id, "related", locale.as_deref(), currency.as_deref()).await;
         resource(json!(cards), Value::Null)
     }
 
@@ -413,20 +389,13 @@ impl ProductController {
         headers: HeaderMap,
     ) -> Response {
         let (locale, currency) = resolve_shop_context(&query, &headers).await;
-        let cards =
-            products::associations_in(id, "up-sell", locale.as_deref(), currency.as_deref()).await;
+        let cards = products::associations_in(id, "up-sell", locale.as_deref(), currency.as_deref()).await;
         resource(json!(cards), Value::Null)
     }
 
     /// `GET /api/product/{id}/reviews`.
-    pub async fn reviews(
-        Path(id): Path<i64>,
-        Query(query): Query<HashMap<String, String>>,
-    ) -> Response {
-        let page = query
-            .get("page")
-            .and_then(|p| p.parse::<i64>().ok())
-            .unwrap_or(1);
+    pub async fn reviews(Path(id): Path<i64>, Query(query): Query<HashMap<String, String>>) -> Response {
+        let page = query.get("page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(1);
         resource(products::reviews(id, page, 10).await, Value::Null)
     }
 
@@ -438,20 +407,10 @@ impl ProductController {
         Json(body): Json<Value>,
     ) -> Response {
         let mut errors = Vec::new();
-        if body["title"]
-            .as_str()
-            .map(str::trim)
-            .unwrap_or_default()
-            .is_empty()
-        {
+        if body["title"].as_str().map(str::trim).unwrap_or_default().is_empty() {
             errors.push(("title".into(), "The title field is required.".into()));
         }
-        if body["comment"]
-            .as_str()
-            .map(str::trim)
-            .unwrap_or_default()
-            .is_empty()
-        {
+        if body["comment"].as_str().map(str::trim).unwrap_or_default().is_empty() {
             errors.push(("comment".into(), "The comment field is required.".into()));
         }
         if !errors.is_empty() {
@@ -495,16 +454,10 @@ impl ProductController {
             .and_then(|token| auth::decode_token(&token, false).ok())
             .filter(|claims| claims.prv == "customer")
         {
-            row.insert(
-                "customer_id".into(),
-                json!(claims.sub.parse::<i64>().unwrap_or(0)),
-            );
+            row.insert("customer_id".into(), json!(claims.sub.parse::<i64>().unwrap_or(0)));
         }
         match db::insert("product_reviews", &row).await {
-            Ok(_) => resource(
-                Value::Array(Vec::new()),
-                "Your review has been submitted successfully.",
-            ),
+            Ok(_) => resource(Value::Array(Vec::new()), "Your review has been submitted successfully."),
             Err(error) => error.into(),
         }
     }

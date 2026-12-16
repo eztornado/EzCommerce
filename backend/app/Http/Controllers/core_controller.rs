@@ -22,10 +22,7 @@ impl CoreController {
     /// `GET /api/core/context` - channel, locales, currencies, root category.
     /// Extension needed by the stateless Flutter clients (Bagisto embedded
     /// this data in the Blade layout).
-    pub async fn context(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn context(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         match core::context_payload(&headers, &query).await {
             Ok(payload) => json_ok(payload),
             Err(error) => error.into(),
@@ -56,10 +53,7 @@ impl CoreController {
 
         let mut grouped: serde_json::Map<String, Value> = serde_json::Map::new();
         for state in states {
-            let country_code = state["country_code"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
+            let country_code = state["country_code"].as_str().unwrap_or_default().to_string();
             let entry = grouped
                 .entry(country_code)
                 .or_insert_with(|| Value::Array(Vec::new()));
@@ -78,15 +72,9 @@ impl CoreController {
     /// `SectionRepository::findAllOfType`. Cada tema tiene su propia
     /// composición (#48): `theme_sections.theme_code` = tema del canal
     /// normalizado (vacío/desconocido → 'default', igual que el frontend).
-    pub async fn home(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn home(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let _ = &headers;
-        let locale = query
-            .get("locale")
-            .cloned()
-            .unwrap_or_else(|| "en".to_string());
+        let locale = query.get("locale").cloned().unwrap_or_else(|| "en".to_string());
         // Igual que el resto del controlador público, el home resuelve el
         // canal 1 (pendiente de generalizar por Host como /core/context).
         let raw_theme = db::select_one("SELECT `theme` FROM `channels` WHERE `id` = 1", &[])
@@ -94,8 +82,7 @@ impl CoreController {
             .ok()
             .flatten()
             .and_then(|row| row.get("theme").and_then(Value::as_str).map(str::to_string));
-        let theme_code =
-            crate::support::themes::resolve_theme_code(raw_theme.as_deref()).to_string();
+        let theme_code = crate::support::themes::resolve_theme_code(raw_theme.as_deref()).to_string();
         let rows = db::select(
             "SELECT `ts`.`id`, `ts`.`type`, `ts`.`name`, `ts`.`sort_order`, `tst`.`options` \
              FROM `theme_sections` `ts` \
@@ -118,7 +105,9 @@ impl CoreController {
                     if let Some(slides) = value["options"]["slides"].as_array_mut() {
                         for slide in slides {
                             if let Some(image) = slide["image"].as_str() {
-                                let path = image.strip_prefix("/storage/").unwrap_or(image);
+                                let path = image
+                                    .strip_prefix("/storage/")
+                                    .unwrap_or(image);
                                 let alt = slide["title"].as_str().unwrap_or("");
                                 slide["image_data"] = images::image_resource(path, alt);
                             }
@@ -149,12 +138,11 @@ impl CoreController {
         let Ok(bytes) = std::fs::read(&full) else {
             return message(StatusCode::NOT_FOUND, "File not found.");
         };
-        let mime = mime_guess::from_path(&full)
-            .first_or_octet_stream()
-            .to_string();
+        let mime = mime_guess::from_path(&full).first_or_octet_stream().to_string();
         // Las variantes optimizadas llevan hash en el nombre: pueden cachearse
         // de forma inmutable. El resto mantiene el TTL corto.
-        let immutable = (folder == "products" || folder == "hero") && file.contains("-w");
+        let immutable =
+            (folder == "products" || folder == "hero") && file.contains("-w");
         let cache_control = if immutable {
             "public, max-age=31536000, immutable"
         } else {
@@ -223,10 +211,7 @@ impl CoreController {
                 .await;
             }
         }
-        resource(
-            Value::Array(Vec::new()),
-            "You have been subscribed successfully.",
-        )
+        resource(Value::Array(Vec::new()), "You have been subscribed successfully.")
     }
 
     /// `POST /api/admin/upload` - stores a base64 file under
@@ -241,7 +226,10 @@ impl CoreController {
                 "The filename field is required.".into(),
             )]);
         };
-        let Some(data_b64) = body["data"].as_str().or_else(|| body["content"].as_str()) else {
+        let Some(data_b64) = body["data"]
+            .as_str()
+            .or_else(|| body["content"].as_str())
+        else {
             return crate::support::response::validation_error(vec![(
                 "data".into(),
                 "The data field is required.".into(),
@@ -262,10 +250,7 @@ impl CoreController {
             )]);
         };
         if bytes.len() > 8 * 1024 * 1024 {
-            return message(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "The file is too large (max 8 MB).",
-            );
+            return message(StatusCode::PAYLOAD_TOO_LARGE, "The file is too large (max 8 MB).");
         }
 
         // Product images are decoded, oriented, resized and re-encoded. This
@@ -277,7 +262,9 @@ impl CoreController {
             } else {
                 images::process_product_image
             };
-            return match tokio::task::spawn_blocking(move || processor(&bytes, &filename)).await {
+            return match tokio::task::spawn_blocking(move || processor(&bytes, &filename))
+                .await
+            {
                 Ok(Ok(result)) => json_ok(result),
                 Ok(Err(error)) => error.into(),
                 Err(_) => message(
@@ -309,10 +296,7 @@ impl CoreController {
         let relative = format!("{folder}/{name}");
         let full = dir.join(&name);
         if std::fs::write(&full, &bytes).is_err() {
-            return message(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Unable to store the file.",
-            );
+            return message(StatusCode::INTERNAL_SERVER_ERROR, "Unable to store the file.");
         }
 
         json_ok(json!({
@@ -322,10 +306,7 @@ impl CoreController {
     }
 
     /// `GET /api/core/currencies` - exchange-rate aware list of the channel.
-    pub async fn currencies(
-        Query(query): Query<HashMap<String, String>>,
-        headers: HeaderMap,
-    ) -> Response {
+    pub async fn currencies(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
         let result: ApiResult<Value> = async {
             let channel = core::current_channel(&headers).await?;
             let currencies = core::channel_currencies(channel["id"].as_i64().unwrap_or(0)).await?;

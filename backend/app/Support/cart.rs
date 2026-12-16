@@ -8,8 +8,8 @@
 //! `X-Cart-Token` header, replacing Bagisto's session cookie.
 
 use larust_support::axum::http::HeaderMap;
-use larust_support::serde_json::Value as Json;
 use larust_support::serde_json::{json, Map, Value};
+use larust_support::serde_json::Value as Json;
 
 use super::auth;
 use super::core;
@@ -82,9 +82,7 @@ pub async fn find_cart(context: &CartContext) -> ApiResult<Option<RowMap>> {
                 &[Value::from(cart_id)],
             )
             .await
-            .map(|cart| {
-                cart.filter(|cart| cart["customer_id"].is_null() || context.customer_id.is_some())
-            });
+            .map(|cart| cart.filter(|cart| cart["customer_id"].is_null() || context.customer_id.is_some()));
         }
     }
     Ok(None)
@@ -114,18 +112,14 @@ pub async fn get_or_create_cart(
         "updated_at": now(),
     });
     if let Some(customer_id) = context.customer_id {
-        let customer = db::find_by_id("customers", customer_id)
-            .await?
-            .unwrap_or_else(db::empty_row);
+        let customer = db::find_by_id("customers", customer_id).await?.unwrap_or_else(db::empty_row);
         payload["customer_id"] = json!(customer_id);
         payload["customer_email"] = customer["email"].clone();
         payload["customer_first_name"] = customer["first_name"].clone();
         payload["customer_last_name"] = customer["last_name"].clone();
     }
     let id = db::insert("cart", &payload).await?;
-    Ok(db::find_by_id("cart", id)
-        .await?
-        .unwrap_or_else(db::empty_row))
+    Ok(db::find_by_id("cart", id).await?.unwrap_or_else(db::empty_row))
 }
 
 // ---------------------------------------------------------------------------
@@ -191,10 +185,7 @@ pub async fn attribute_map_in(product_id: i64, locale: Option<&str>) -> ApiResul
     let mut map = Map::new();
     for row in load_attributes_in(product_id, locale).await? {
         let code = row["code"].as_str().unwrap_or_default().to_string();
-        map.insert(
-            code,
-            core::attribute_value(row["type"].as_str().unwrap_or("text"), &row),
-        );
+        map.insert(code, core::attribute_value(row["type"].as_str().unwrap_or("text"), &row));
     }
     if let Some(parent_id) = parent_id {
         for row in load_attributes_in(parent_id, locale).await? {
@@ -220,13 +211,11 @@ pub fn effective_price(attributes: &Value) -> f64 {
     let Some(special) = special else {
         return price;
     };
-    let from = attributes["special_price_from"]
-        .as_str()
-        .unwrap_or_default();
+    let from = attributes["special_price_from"].as_str().unwrap_or_default();
     let to = attributes["special_price_to"].as_str().unwrap_or_default();
     let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
-    let in_window =
-        (from.is_empty() || from <= today.as_str()) && (to.is_empty() || today.as_str() <= to);
+    let in_window = (from.is_empty() || from <= today.as_str())
+        && (to.is_empty() || today.as_str() <= to);
     if in_window {
         special.min(price)
     } else {
@@ -304,8 +293,7 @@ pub async fn add_product(
                 };
                 conditions.push(
                     "`id` IN (SELECT `product_id` FROM `product_attribute_values` \
-                     WHERE `attribute_id` = ? AND `integer_value` = ?)"
-                        .to_string(),
+                     WHERE `attribute_id` = ? AND `integer_value` = ?)".to_string(),
                 );
                 binds.push(Value::from(id));
                 binds.push(Value::from(value));
@@ -321,9 +309,9 @@ pub async fn add_product(
                 &binds,
             )
             .await?;
-            variant.and_then(|row| row["id"].as_i64()).ok_or_else(|| {
-                ApiError::unprocessable("The selected combination is unavailable.")
-            })?
+            variant
+                .and_then(|row| row["id"].as_i64())
+                .ok_or_else(|| ApiError::unprocessable("The selected combination is unavailable."))?
         }
         _ => product_id,
     };
@@ -339,8 +327,7 @@ pub async fn add_product(
 
     // Stock check for stockable products.
     if is_stockable(&variant_type) {
-        let manage_stock = attributes["manage_stock"].as_bool().unwrap_or(true)
-            || attributes["manage_stock"].as_i64().unwrap_or(1) == 1;
+        let manage_stock = attributes["manage_stock"].as_bool().unwrap_or(true) || attributes["manage_stock"].as_i64().unwrap_or(1) == 1;
         if manage_stock {
             let available = available_quantity(target_id, channel_id).await;
             let already: i64 = db::scalar_i64(
@@ -373,19 +360,19 @@ pub async fn add_product(
         Value::Null
     };
 
-    let item_id =
-        match existing {
-            Some(item) if additional.is_null() => {
-                let quantity = item["quantity"].as_i64().unwrap_or(0) + quantity as i64;
-                db::update(
-                    "cart_items",
-                    item["id"].as_i64().unwrap_or(0),
-                    &json!({"quantity": quantity, "updated_at": now()}),
-                )
-                .await?;
-                item["id"].as_i64().unwrap_or(0)
-            }
-            _ => db::insert(
+    let item_id = match existing {
+        Some(item) if additional.is_null() => {
+            let quantity = item["quantity"].as_i64().unwrap_or(0) + quantity as i64;
+            db::update(
+                "cart_items",
+                item["id"].as_i64().unwrap_or(0),
+                &json!({"quantity": quantity, "updated_at": now()}),
+            )
+            .await?;
+            item["id"].as_i64().unwrap_or(0)
+        }
+        _ => {
+            db::insert(
                 "cart_items",
                 &json!({
                     "cart_id": cart["id"].clone(),
@@ -404,15 +391,15 @@ pub async fn add_product(
                     "additional": additional,
                     "created_at": now(),
                     "updated_at": now(),
-                }),
+                })
+                ,
             )
-            .await?,
-        };
+            .await?
+        }
+    };
 
     collect_totals(cart["id"].as_i64().unwrap_or(0)).await?;
-    db::find_by_id("cart_items", item_id)
-        .await
-        .map(|item| item.unwrap_or_else(db::empty_row))
+    db::find_by_id("cart_items", item_id).await.map(|item| item.unwrap_or_else(db::empty_row))
 }
 
 /// Updates quantities: `items = [{cart_item_id, quantity}]`.
@@ -444,9 +431,8 @@ pub async fn update_items(cart: &RowMap, items: &[Value]) -> ApiResult<()> {
         )
         .await?;
     }
-    collect_totals(cart["id"].as_i64().unwrap_or(0))
-        .await
-        .map(|_| ())
+    collect_totals(cart["id"].as_i64().unwrap_or(0)).await
+    .map(|_| ())
 }
 
 pub async fn remove_item(cart: &RowMap, item_id: i64) -> ApiResult<()> {
@@ -455,9 +441,8 @@ pub async fn remove_item(cart: &RowMap, item_id: i64) -> ApiResult<()> {
         &[Value::from(item_id), cart["id"].clone()],
     )
     .await?;
-    collect_totals(cart["id"].as_i64().unwrap_or(0))
-        .await
-        .map(|_| ())
+    collect_totals(cart["id"].as_i64().unwrap_or(0)).await
+    .map(|_| ())
 }
 
 // ---------------------------------------------------------------------------
@@ -500,7 +485,9 @@ async fn tax_rate_for(category_id: i64, address: Option<&RowMap>) -> (f64, Strin
         let matches_zip = if rate["is_zip"].as_i64().unwrap_or(0) == 1 {
             let from = rate["zip_from"].as_str().unwrap_or_default();
             let to = rate["zip_to"].as_str().unwrap_or_default();
-            !postcode.is_empty() && postcode >= from && postcode <= to
+            !postcode.is_empty()
+                && postcode >= from
+                && postcode <= to
         } else {
             let zip = rate["zip_code"].as_str().unwrap_or_default();
             zip.is_empty() || zip == "*" || zip == postcode
@@ -552,7 +539,10 @@ pub async fn collect_totals(cart_id: i64) -> ApiResult<RowMap> {
         // Tax category: the item column, else resolved from the product.
         let tax_category_id = match item["tax_category_id"].as_i64() {
             Some(id) if id > 0 => id,
-            _ => item_tax_category(item["product_id"].as_i64().unwrap_or(0)).await,
+            _ => {
+                item_tax_category(item["product_id"].as_i64().unwrap_or(0))
+                    .await
+            }
         };
         let (rate_percent, _identifier) = tax_rate_for(tax_category_id, address.as_ref()).await;
         let mut tax_amount = 0.0;
@@ -599,7 +589,7 @@ pub async fn collect_totals(cart_id: i64) -> ApiResult<RowMap> {
 
     // The cart rules engine writes per-item discounts; collect_totals sums
     // them so `grand_total = sub_total + tax + shipping - discount`.
-    let discount_amount = (discount_total * 100.0).round() / 100.0;
+        let discount_amount = (discount_total * 100.0).round() / 100.0;
     let tax_total = tax_total + shipping_tax;
     let grand_total = sub_total + tax_total + shipping_amount - discount_amount;
 
@@ -622,7 +612,8 @@ pub async fn collect_totals(cart_id: i64) -> ApiResult<RowMap> {
             "items_qty": round2(items_qty),
             "items_count": items_count,
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
 
@@ -642,8 +633,7 @@ async fn item_tax_category(product_id: i64) -> i64 {
     .await
     .ok()
     .flatten();
-    row.and_then(|row| row["integer_value"].as_i64())
-        .unwrap_or(0)
+    row.and_then(|row| row["integer_value"].as_i64()).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------
@@ -651,10 +641,7 @@ async fn item_tax_category(product_id: i64) -> i64 {
 // ---------------------------------------------------------------------------
 
 fn config_f64(config: Option<Value>) -> f64 {
-    config
-        .and_then(|value| value.as_str().map(str::to_string))
-        .and_then(|s| s.parse::<f64>().ok())
-        .unwrap_or(0.0)
+    config.and_then(|value| value.as_str().map(str::to_string)).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0)
 }
 
 fn config_bool(config: Option<Value>) -> bool {
@@ -668,7 +655,10 @@ fn config_bool(config: Option<Value>) -> bool {
 /// Carrier rates for the cart, persisted and grouped by carrier
 /// (`Shipping::collectRates`). Carriers: `flatrate` (per_unit|per_order) and
 /// `free`, configured via `core_config sales.carriers.*`.
-pub async fn collect_shipping_rates(cart_id: i64, address_country: &str) -> ApiResult<Vec<RowMap>> {
+pub async fn collect_shipping_rates(
+    cart_id: i64,
+    address_country: &str,
+) -> ApiResult<Vec<RowMap>> {
     let cart = db::find_by_id("cart", cart_id)
         .await?
         .ok_or_else(|| ApiError::not_found("Cart not found"))?;
@@ -695,22 +685,16 @@ pub async fn collect_shipping_rates(cart_id: i64, address_country: &str) -> ApiR
         return Ok(Vec::new());
     }
 
-    let flatrate_active =
-        core::get_config_data("sales.carriers.flatrate.active", Some(&channel_code), None).await;
-    let free_active =
-        core::get_config_data("sales.carriers.free.active", Some(&channel_code), None).await;
+    let flatrate_active = core::get_config_data("sales.carriers.flatrate.active", Some(&channel_code), None).await;
+    let free_active = core::get_config_data("sales.carriers.free.active", Some(&channel_code), None).await;
     let mut rates: Vec<RowMap> = Vec::new();
 
     if config_bool(flatrate_active.ok().flatten()) {
         let default_rate = config_f64(
-            core::get_config_data(
-                "sales.carriers.flatrate.default_rate",
-                Some(&channel_code),
-                None,
-            )
-            .await
-            .ok()
-            .flatten(),
+            core::get_config_data("sales.carriers.flatrate.default_rate", Some(&channel_code), None)
+                .await
+                .ok()
+                .flatten(),
         );
         let kind = core::get_config_data("sales.carriers.flatrate.type", Some(&channel_code), None)
             .await
@@ -733,16 +717,13 @@ pub async fn collect_shipping_rates(cart_id: i64, address_country: &str) -> ApiR
         })));
     }
 
-    let free_country =
-        core::get_config_data("sales.carriers.free.country", Some(&channel_code), None)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|value| value.as_str().map(str::to_string))
-            .unwrap_or_default();
-    if config_bool(free_active.ok().flatten())
-        && (free_country.is_empty() || free_country == address_country)
-    {
+    let free_country = core::get_config_data("sales.carriers.free.country", Some(&channel_code), None)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default();
+    if config_bool(free_active.ok().flatten()) && (free_country.is_empty() || free_country == address_country) {
         rates.push(db::to_map(json!({
             "carrier": "free",
             "carrier_title": "Free Shipping",
@@ -802,9 +783,7 @@ pub async fn save_shipping_method(cart_id: i64, method: &str) -> ApiResult<()> {
     if updated == 0 {
         return Err(ApiError::unprocessable("Shipping method not found."));
     }
-    let cart = db::find_by_id("cart", cart_id)
-        .await?
-        .unwrap_or_else(db::empty_row);
+    let cart = db::find_by_id("cart", cart_id).await?.unwrap_or_else(db::empty_row);
     let rate = db::select_one(
         "SELECT * FROM `cart_shipping_rates` WHERE `cart_id` = ? AND `is_selected` = 1 LIMIT 1",
         &[Value::from(cart_id)],
@@ -817,7 +796,8 @@ pub async fn save_shipping_method(cart_id: i64, method: &str) -> ApiResult<()> {
         &json!({
             "shipping_method": rate["method"].clone(),
             "updated_at": now(),
-        }),
+        })
+        ,
     )
     .await?;
     let _ = cart;
@@ -843,25 +823,17 @@ pub async fn supported_payment_methods(channel_code: &str) -> Vec<RowMap> {
         ),
     ] {
         let active = config_bool(
-            core::get_config_data(
-                &format!("sales.payment_methods.{code}.active"),
-                Some(channel_code),
-                None,
-            )
-            .await
-            .ok()
-            .flatten(),
+            core::get_config_data(&format!("sales.payment_methods.{code}.active"), Some(channel_code), None)
+                .await
+                .ok()
+                .flatten(),
         ) || {
             // Default to available when not configured at all.
-            core::get_config_data(
-                &format!("sales.payment_methods.{code}.active"),
-                Some(channel_code),
-                None,
-            )
-            .await
-            .ok()
-            .flatten()
-            .is_none()
+            core::get_config_data(&format!("sales.payment_methods.{code}.active"), Some(channel_code), None)
+                .await
+                .ok()
+                .flatten()
+                .is_none()
         };
         if active {
             methods.push(db::to_map(json!({
@@ -933,7 +905,8 @@ pub async fn save_payment_method(cart_id: i64, method: &str) -> ApiResult<()> {
                     "method_title": title,
                     "created_at": now(),
                     "updated_at": now(),
-                }),
+                })
+                ,
             )
             .await?;
         }

@@ -113,11 +113,7 @@ mod tests {
     fn parse_and_escape_roundtrip() {
         let name = "Taza, \"grande\" y\nchica";
         let row = vec!["SKU-1".to_string(), name.to_string(), "9.90".to_string()];
-        let line = row
-            .iter()
-            .map(|cell| escape(cell))
-            .collect::<Vec<_>>()
-            .join(",");
+        let line = row.iter().map(|cell| escape(cell)).collect::<Vec<_>>().join(",");
         let records = parse_delimited(&line, ',');
         assert_eq!(records.len(), 1);
         assert_eq!(records[0], row);

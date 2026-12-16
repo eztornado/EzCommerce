@@ -100,10 +100,7 @@ impl AdminDataTransferController {
         (
             StatusCode::OK,
             [
-                (
-                    larust_support::axum::http::header::CONTENT_TYPE,
-                    "text/csv; charset=utf-8",
-                ),
+                (larust_support::axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
                 (
                     larust_support::axum::http::header::CONTENT_DISPOSITION,
                     "attachment; filename=\"products.csv\"",
@@ -126,10 +123,7 @@ impl AdminDataTransferController {
             // y comillas escapadas; BOM de la cabecera eliminado.
             let records = csv::parse_delimited(csv_text, ',');
             let Some(header_record) = records.first() else {
-                return validation_error(vec![(
-                    "csv".into(),
-                    "The CSV is empty or malformed.".into(),
-                )]);
+                return validation_error(vec![("csv".into(), "The CSV is empty or malformed.".into())]);
             };
             let header: Vec<String> = header_record
                 .iter()
@@ -146,11 +140,7 @@ impl AdminDataTransferController {
             }
             let index = |column: &str| header.iter().position(|entry| entry == column);
             let (sku_i, name_i, price_i, qty_i, status_i) = (
-                index("sku"),
-                index("name"),
-                index("price"),
-                index("quantity"),
-                index("status"),
+                index("sku"), index("name"), index("price"), index("quantity"), index("status"),
             );
             records
                 .iter()
@@ -180,9 +170,7 @@ impl AdminDataTransferController {
             .flatten();
             if exists.is_some() {
                 invalid_rows_count += 1;
-                errors.push(
-                    json!({"row": position + 1, "error": format!("The sku {sku} already exists.")}),
-                );
+                errors.push(json!({"row": position + 1, "error": format!("The sku {sku} already exists.")}));
                 continue;
             }
 
@@ -242,7 +230,8 @@ impl AdminDataTransferController {
                             "inventory_source_id": 1,
                             "created_at": now,
                             "updated_at": now,
-                        }),
+                        })
+                        ,
                     )
                     .await;
                     crate::support::products::refresh_flat(product_id).await;
@@ -304,9 +293,7 @@ impl AdminDataTransferController {
         )
         .await
         .unwrap_or_default();
-        let mut csv = String::from(
-            "increment_id,status,customer_email,grand_total,tax,shipping,created_at\n",
-        );
+        let mut csv = String::from("increment_id,status,customer_email,grand_total,tax,shipping,created_at\n");
         for row in &rows {
             csv.push_str(&format!(
                 "{},{},{},{:.2},{:.2},{:.2},{}\n",
