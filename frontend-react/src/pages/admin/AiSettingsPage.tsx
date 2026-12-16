@@ -156,7 +156,7 @@ export function AiSettingsPage() {
 
   const statusText = () => {
     if (!status) return '';
-    if (status.visible) return t('The AI agent is active: the floating chat is visible in the panel.');
+    if (status.visible) return t('The AI agent is enabled: the connection is configured, tested and switched on.');
     if (!status.has_config) return t('The agent is hidden: the LLM connection is not configured yet.');
     if (!status.tested_ok) return t('The agent is hidden: run a successful connection test first.');
     if (!status.enabled) return t('The agent is hidden: it is switched off.');
