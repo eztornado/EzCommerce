@@ -134,15 +134,17 @@ export function AiSettingsPage() {
     }
   };
 
-  // El interruptor guarda al momento: el estado visible del agente no puede
-  // quedarse desincronizado del checkbox que el admin ve.
+  // El interruptor guarda al momento PERO solo toca `enabled`: reenviar el
+  // formulario persistiría campos a medio escribir e invalidaría el último
+  // test en silencio (hallazgo review Kody del PR #82).
   const toggleEnabled = async () => {
     const next = !form.enabled;
     setForm((current) => ({ ...current, enabled: next }));
     setSaving(true);
     setNotice(null);
     try {
-      await api.adminPost('admin/settings/ai', { ...payload(), enabled: next });
+      const saved: AiConnection = await api.adminPost('admin/settings/ai', { enabled: next });
+      setConnection(saved);
       await loadStatus();
     } catch (error: any) {
       setForm((current) => ({ ...current, enabled: !next }));

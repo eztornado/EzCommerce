@@ -836,12 +836,24 @@ impl AdminSettingController {
     /// `GET /api/admin/configuration` - `core_config` rows (optionally by code prefix).
     pub async fn configuration(admin: auth::Admin, Path(code): Path<String>) -> Response {
         let _ = admin;
-        let rows = db::select(
+        let mut rows = db::select(
             "SELECT * FROM `core_config` WHERE `code` LIKE ? ORDER BY `code`",
             &[Value::String(format!("{code}%"))],
         )
         .await
         .unwrap_or_default();
+        // Secretos conocidos (p. ej. `ai.llm.api_key`, #79) nunca salen en
+        // claro por la ruta genérica de configuración.
+        for row in rows.iter_mut() {
+            if row.get("code").and_then(Value::as_str) == Some("ai.llm.api_key") {
+                let masked = row
+                    .get("value")
+                    .and_then(Value::as_str)
+                    .map(ai_mask_key)
+                    .unwrap_or_default();
+                row.insert("value".into(), Value::String(masked));
+            }
+        }
         resource(json!(rows), Value::Null)
     }
 
@@ -876,8 +888,42 @@ impl AdminSettingController {
     /// `{api_format, base_url, model, plan?, enabled, api_key?}`.
     /// Un `api_key` vacío conserva la clave ya guardada (write-only).
     /// Cambiar formato/base URL/modelo/clave invalida el último test.
+    /// Con solo `{enabled}` (toggle del panel) no se toca nada más: exige
+    /// conexión completa, cambia el interruptor y conserva el último test.
     pub async fn save_ai_settings(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
+        let values = ai_values().await;
+
+        if body.get("api_format").is_none()
+            && body.get("base_url").is_none()
+            && body.get("model").is_none()
+        {
+            let enabled = body["enabled"].as_bool().unwrap_or(false);
+            let complete = ["api_format", "base_url", "api_key", "model"]
+                .iter()
+                .all(|name| {
+                    values
+                        .get(*name)
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .is_some()
+                });
+            if !complete {
+                return validation_error(vec![(
+                    "enabled".into(),
+                    "Save the AI connection (format, base URL, API key and model) before changing the agent switch.".into(),
+                )]);
+            }
+            upsert_core_config("ai.llm.enabled".into(), if enabled { "1" } else { "0" }.into()).await;
+            let mut state = values;
+            state.insert("enabled".into(), Value::String(if enabled { "1" } else { "0" }.into()));
+            return resource(
+                json!(ai_payload_from(state)),
+                "The agent switch has been updated.",
+            );
+        }
+
         let api_format = body["api_format"].as_str().unwrap_or_default().trim().to_string();
         let base_url = body["base_url"]
             .as_str()
@@ -896,13 +942,8 @@ impl AdminSettingController {
                 "The API format must be openai or anthropic.".into(),
             ));
         }
-        if base_url.is_empty() {
-            errors.push(("base_url".into(), "The base url field is required.".into()));
-        } else if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
-            errors.push((
-                "base_url".into(),
-                "The base url must start with http:// or https://.".into(),
-            ));
+        if let Err(hint) = validate_ai_base_url(&base_url) {
+            errors.push(("base_url".into(), hint));
         }
         if model.is_empty() {
             errors.push(("model".into(), "The model field is required.".into()));
@@ -911,33 +952,50 @@ impl AdminSettingController {
             return validation_error(errors);
         }
 
-        let previous = ai_values().await;
         let api_key = body["api_key"]
             .as_str()
             .map(str::trim)
             .filter(|key| !key.is_empty())
             .map(str::to_string);
 
+        // La conexión cambió (formato, base URL, modelo o clave): el último
+        // test ya no describe la conexión guardada y deja de contar.
+        let connection_changed = values.get("api_format").and_then(Value::as_str) != Some(api_format.as_str())
+            || values.get("base_url").and_then(Value::as_str) != Some(base_url.as_str())
+            || values.get("model").and_then(Value::as_str) != Some(model.as_str())
+            || api_key.is_some();
+
         upsert_core_config("ai.llm.api_format".into(), api_format.clone()).await;
         upsert_core_config("ai.llm.base_url".into(), base_url.clone()).await;
         upsert_core_config("ai.llm.model".into(), model.clone()).await;
-        upsert_core_config("ai.llm.plan".into(), plan).await;
+        upsert_core_config("ai.llm.plan".into(), plan.clone()).await;
         upsert_core_config("ai.llm.enabled".into(), if enabled { "1" } else { "0" }.into()).await;
         if let Some(key) = api_key.clone() {
             upsert_core_config("ai.llm.api_key".into(), key).await;
         }
 
-        // La conexión cambió (formato, base URL, modelo o clave): el último
-        // test ya no describe la conexión guardada y deja de contar.
-        let connection_changed = previous.get("api_format").and_then(Value::as_str) != Some(api_format.as_str())
-            || previous.get("base_url").and_then(Value::as_str) != Some(base_url.as_str())
-            || previous.get("model").and_then(Value::as_str) != Some(model.as_str())
-            || api_key.is_some();
+        // El payload se construye del estado conocido (mapa previo + escritos)
+        // en vez de releer la BD. Un solo `ai_values()` por guardado.
+        let mut state = values;
+        for (code, value) in [
+            ("api_format", api_format),
+            ("base_url", base_url),
+            ("model", model),
+            ("plan", plan),
+        ] {
+            state.insert(code.into(), Value::String(value));
+        }
+        state.insert("enabled".into(), Value::String(if enabled { "1" } else { "0" }.into()));
+        if let Some(key) = api_key {
+            state.insert("api_key".into(), Value::String(key));
+        }
         if connection_changed {
             clear_ai_last_test().await;
+            state.remove("last_test_ok");
+            state.remove("last_test_at");
         }
         resource(
-            json!(ai_settings_payload().await),
+            json!(ai_payload_from(state)),
             "The AI connection has been saved.",
         )
     }
@@ -966,9 +1024,15 @@ impl AdminSettingController {
             );
         };
 
+        // Defensa en profundidad: la config pudo guardarse antes de este
+        // parche; no se envía la clave a una base URL que no la protege.
+        if let Err(hint) = validate_ai_base_url(&base_url) {
+            return resource(json!({"ok": false, "error": hint}), Value::Null);
+        }
+
         let base = base_url.trim_end_matches('/');
         let started = std::time::Instant::now();
-        let client = reqwest::Client::new();
+        let client = AI_HTTP_CLIENT.get_or_init(reqwest::Client::new);
         let request = match api_format.as_str() {
             "anthropic" => client
                 .post(format!("{base}/v1/messages"))
@@ -1311,6 +1375,66 @@ async fn replace_tax_rate_pivots(category_id: i64, body: &Value) {
 /// Prompt del test de conexión: respuesta corta y determinista.
 const AI_TEST_PROMPT: &str = "Reply with exactly: OK";
 
+/// Cliente HTTP compartido de los tests de conexión (pool/TLS una sola vez).
+static AI_HTTP_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+
+/// Máscara de un secreto para respuestas HTTP (nunca en claro).
+fn ai_mask_key(key: &str) -> String {
+    match key.chars().count() {
+        0 => String::new(),
+        n if n <= 8 => "••••".to_string(),
+        _ => {
+            let chars: Vec<char> = key.chars().collect();
+            format!(
+                "{}…{}",
+                chars[..3].iter().collect::<String>(),
+                chars[chars.len() - 3..].iter().collect::<String>()
+            )
+        }
+    }
+}
+
+/// Host de una base URL (sin esquema, userinfo ni puerto/paths).
+fn ai_base_url_host(base_url: &str) -> String {
+    let rest = base_url.split_once("://").map(|(_, rest)| rest).unwrap_or(base_url);
+    let rest = rest.split('/').next().unwrap_or("");
+    let rest = rest.rsplit('@').next().unwrap_or("");
+    if let Some(stripped) = rest.strip_prefix('[') {
+        stripped.split(']').next().unwrap_or("").to_string()
+    } else {
+        rest.split(':').next().unwrap_or("").to_string()
+    }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host == "::1"
+        || host.starts_with("127.")
+}
+
+/// `base_url` segura para enviar la API key: `https://` siempre; `http://`
+/// solo a loopback (Ollama/LM Studio/dev locales). Se bloquea además el
+/// rango link-local de metadata de cloud (169.254.0.0/16), corona clásica
+/// del SSRF, sin vedar las redes privadas legítimas de LLMs self-hosted.
+fn validate_ai_base_url(base_url: &str) -> Result<(), String> {
+    if !base_url.starts_with("https://") && !base_url.starts_with("http://") {
+        return Err(
+            "The base url must start with https:// (http:// is only allowed for localhost/127.0.0.1).".into(),
+        );
+    }
+    let host = ai_base_url_host(base_url);
+    if host.starts_with("169.254.") || host.eq_ignore_ascii_case("metadata.google.internal") {
+        return Err("The base url must not point to a link-local metadata address.".into());
+    }
+    if base_url.starts_with("http://") && !is_loopback_host(&host) {
+        return Err(
+            "Only https:// is allowed for non-local hosts: the API key would travel unencrypted over http://.".into(),
+        );
+    }
+    Ok(())
+}
+
 /// Upsert global de un valor de `core_config` (por código, sin canal/locale).
 async fn upsert_core_config(code: String, value: String) {
     let existing = db::select_one(
@@ -1368,7 +1492,11 @@ async fn ai_values() -> Map<String, Value> {
 
 /// Payload del GET: nunca devuelve la API key en claro (solo máscara).
 async fn ai_settings_payload() -> Value {
-    let values = ai_values().await;
+    ai_payload_from(ai_values().await)
+}
+
+/// Payload de la conexión a partir del mapa `{sufijo: valor}` ya cargado.
+fn ai_payload_from(values: Map<String, Value>) -> Value {
     let field = |name: &str| {
         values
             .get(name)
@@ -1377,14 +1505,6 @@ async fn ai_settings_payload() -> Value {
             .to_string()
     };
     let key = field("api_key");
-    let masked = match key.chars().count() {
-        0 => String::new(),
-        n if n <= 8 => "••••".to_string(),
-        _ => {
-            let chars: Vec<char> = key.chars().collect();
-            format!("{}…{}", chars[..3].iter().collect::<String>(), chars[chars.len() - 3..].iter().collect::<String>())
-        }
-    };
     json!({
         "api_format": field("api_format"),
         "base_url": field("base_url"),
@@ -1392,7 +1512,7 @@ async fn ai_settings_payload() -> Value {
         "plan": field("plan"),
         "enabled": field("enabled") == "1",
         "has_api_key": !key.is_empty(),
-        "api_key_masked": masked,
+        "api_key_masked": ai_mask_key(&key),
         "tested": values.contains_key("last_test_at"),
         "last_test_ok": field("last_test_ok") == "1",
         "last_test_at": field("last_test_at"),
