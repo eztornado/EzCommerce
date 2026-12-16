@@ -36,13 +36,20 @@ impl AdminSettingController {
         let _ = admin;
         let errors: Vec<(String, String)> = ["name", "email", "password"]
             .iter()
-            .filter(|field| body[**field].as_str().map(str::trim).unwrap_or_default().is_empty())
+            .filter(|field| {
+                body[**field]
+                    .as_str()
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .is_empty()
+            })
             .map(|field| (field.to_string(), format!("The {field} field is required.")))
             .collect();
         if !errors.is_empty() {
             return validation_error(errors);
         }
-        let Ok(hash) = crate::support::auth::hash_password(body["password"].as_str().unwrap_or_default())
+        let Ok(hash) =
+            crate::support::auth::hash_password(body["password"].as_str().unwrap_or_default())
         else {
             return message(
                 larust_support::axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -59,12 +66,14 @@ impl AdminSettingController {
                 "role_id": body["role_id"].as_i64().unwrap_or(1),
                 "created_at": now(),
                 "updated_at": now(),
-            })
-            ,
+            }),
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The user has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The user has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -82,7 +91,10 @@ impl AdminSettingController {
         }
         let status = body["status"].as_i64().unwrap_or(1);
         if id == admin.id && status == 0 {
-            return message(StatusCode::FORBIDDEN, "You cannot disable your own account.");
+            return message(
+                StatusCode::FORBIDDEN,
+                "You cannot disable your own account.",
+            );
         }
         let mut row = json!({"updated_at": now()});
         for key in ["name", "email"] {
@@ -100,7 +112,10 @@ impl AdminSettingController {
             .ok()
             .flatten();
             if taken.is_some() {
-                return validation_error(vec![("email".into(), "The email has already been taken.".into())]);
+                return validation_error(vec![(
+                    "email".into(),
+                    "The email has already been taken.".into(),
+                )]);
             }
             row["email"] = json!(email);
         }
@@ -112,12 +127,18 @@ impl AdminSettingController {
         }
         if let Some(password) = body["password"].as_str().filter(|p| !p.is_empty()) {
             let Ok(hash) = crate::support::auth::hash_password(password) else {
-                return message(StatusCode::INTERNAL_SERVER_ERROR, "Unable to hash the password.");
+                return message(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Unable to hash the password.",
+                );
             };
             row["password"] = json!(hash);
         }
         match db::update("admins", id, &row).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The user has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The user has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -128,7 +149,10 @@ impl AdminSettingController {
             return message(StatusCode::FORBIDDEN, "You cannot delete your own account.");
         }
         match db::delete("admins", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The user has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The user has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -136,14 +160,20 @@ impl AdminSettingController {
     /// `GET /api/admin/settings/roles`.
     pub async fn roles(admin: auth::Admin) -> Response {
         let _ = admin;
-        let rows = db::select("SELECT * FROM `roles` ORDER BY `id`", &[]).await.unwrap_or_default();
+        let rows = db::select("SELECT * FROM `roles` ORDER BY `id`", &[])
+            .await
+            .unwrap_or_default();
         resource(json!(rows), Value::Null)
     }
 
     /// `POST /api/admin/settings/roles` - `{name, description, permission_type, permissions}`.
     pub async fn store_role(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(name) = body["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = body["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("name".into(), "The name field is required.".into())]);
         };
         match db::insert(
@@ -155,12 +185,14 @@ impl AdminSettingController {
                 "permissions": body["permissions"].clone(),
                 "created_at": now(),
                 "updated_at": now(),
-            })
-            ,
+            }),
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The role has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The role has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -176,7 +208,11 @@ impl AdminSettingController {
         if exists.is_none() {
             return message(StatusCode::NOT_FOUND, "Role not found.");
         }
-        let Some(name) = body["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = body["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("name".into(), "The name field is required.".into())]);
         };
         let mut row = json!({"name": name, "updated_at": now()});
@@ -190,7 +226,10 @@ impl AdminSettingController {
             row["permissions"] = body["permissions"].clone();
         }
         match db::update("roles", id, &row).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The role has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The role has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -216,7 +255,10 @@ impl AdminSettingController {
             )]);
         }
         match db::delete("roles", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The role has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The role has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -224,21 +266,33 @@ impl AdminSettingController {
     /// `GET /api/admin/settings/locales`.
     pub async fn locales(admin: auth::Admin) -> Response {
         let _ = admin;
-        let rows = db::select("SELECT * FROM `locales` ORDER BY `id`", &[]).await.unwrap_or_default();
+        let rows = db::select("SELECT * FROM `locales` ORDER BY `id`", &[])
+            .await
+            .unwrap_or_default();
         resource(json!(rows), Value::Null)
     }
 
     /// `POST /api/admin/settings/locales` - `{code, name, direction}`.
     pub async fn store_locale(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("code".into(), "The code field is required.".into())]);
         };
         if !valid_locale_code(code) {
-            return validation_error(vec![("code".into(), "The code may only contain letters, numbers, dashes and underscores.".into())]);
+            return validation_error(vec![(
+                "code".into(),
+                "The code may only contain letters, numbers, dashes and underscores.".into(),
+            )]);
         }
         if locale_code_taken(code, 0).await {
-            return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+            return validation_error(vec![(
+                "code".into(),
+                "The code has already been taken.".into(),
+            )]);
         }
         match db::insert(
             "locales",
@@ -248,12 +302,14 @@ impl AdminSettingController {
                 "direction": body["direction"].as_str().unwrap_or("ltr"),
                 "created_at": now(),
                 "updated_at": now(),
-            })
-            ,
+            }),
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The locale has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The locale has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -261,18 +317,27 @@ impl AdminSettingController {
     /// `GET /api/admin/settings/currencies`.
     pub async fn currencies(admin: auth::Admin) -> Response {
         let _ = admin;
-        let rows = db::select("SELECT * FROM `currencies` ORDER BY `id`", &[]).await.unwrap_or_default();
+        let rows = db::select("SELECT * FROM `currencies` ORDER BY `id`", &[])
+            .await
+            .unwrap_or_default();
         resource(json!(rows), Value::Null)
     }
 
     /// `POST /api/admin/settings/currencies` - `{code, name, symbol, decimal}`.
     pub async fn store_currency(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("code".into(), "The code field is required.".into())]);
         };
         if currency_code_taken(code, 0).await {
-            return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+            return validation_error(vec![(
+                "code".into(),
+                "The code has already been taken.".into(),
+            )]);
         }
         match db::insert(
             "currencies",
@@ -287,7 +352,10 @@ impl AdminSettingController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The currency has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The currency has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -300,9 +368,16 @@ impl AdminSettingController {
     ) -> Response {
         let _ = admin;
         let mut row = Map::new();
-        if let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             if currency_code_taken(code, id).await {
-                return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+                return validation_error(vec![(
+                    "code".into(),
+                    "The code has already been taken.".into(),
+                )]);
             }
             row.insert("code".into(), json!(code));
         }
@@ -316,7 +391,10 @@ impl AdminSettingController {
         }
         row.insert("updated_at".into(), json!(now()));
         match db::update("currencies", id, &row).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The currency has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The currency has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -344,7 +422,10 @@ impl AdminSettingController {
             );
         }
         match db::delete("currencies", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The currency has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The currency has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -357,12 +438,22 @@ impl AdminSettingController {
     ) -> Response {
         let _ = admin;
         let mut row = Map::new();
-        if let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             if !valid_locale_code(code) {
-                return validation_error(vec![("code".into(), "The code may only contain letters, numbers, dashes and underscores.".into())]);
+                return validation_error(vec![(
+                    "code".into(),
+                    "The code may only contain letters, numbers, dashes and underscores.".into(),
+                )]);
             }
             if locale_code_taken(code, id).await {
-                return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+                return validation_error(vec![(
+                    "code".into(),
+                    "The code has already been taken.".into(),
+                )]);
             }
             row.insert("code".into(), json!(code));
         }
@@ -378,7 +469,10 @@ impl AdminSettingController {
                 // Renombrar el código del locale por defecto del canal deja
                 // obsoleta la caché de fallback (#58).
                 crate::support::core::invalidate_default_locale_cache();
-                resource(Value::Array(Vec::new()), "The locale has been updated successfully.")
+                resource(
+                    Value::Array(Vec::new()),
+                    "The locale has been updated successfully.",
+                )
             }
             Err(error) => error.into(),
         }
@@ -412,7 +506,10 @@ impl AdminSettingController {
                 // cualquier camino (p. ej. renombres previos), no quedará
                 // servido un código borrado (#58).
                 crate::support::core::invalidate_default_locale_cache();
-                resource(Value::Array(Vec::new()), "The locale has been deleted successfully.")
+                resource(
+                    Value::Array(Vec::new()),
+                    "The locale has been deleted successfully.",
+                )
             }
             Err(error) => error.into(),
         }
@@ -460,7 +557,11 @@ impl AdminSettingController {
 
     /// `PUT /api/admin/settings/channels/edit/{id}` - campos directos + name
     /// (translation) + pivotes `{locales: [id], currencies: [id]}`.
-    pub async fn update_channel(admin: auth::Admin, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
+    pub async fn update_channel(
+        admin: auth::Admin,
+        Path(id): Path<i64>,
+        Json(body): Json<Value>,
+    ) -> Response {
         let _ = admin;
         let mut row = Map::new();
         for key in ["code", "timezone", "theme", "hostname", "logo", "favicon"] {
@@ -468,7 +569,12 @@ impl AdminSettingController {
                 row.insert(key.into(), body[key].clone());
             }
         }
-        for key in ["default_locale_id", "base_currency_id", "root_category_id", "is_maintenance_on"] {
+        for key in [
+            "default_locale_id",
+            "base_currency_id",
+            "root_category_id",
+            "is_maintenance_on",
+        ] {
             if !body[key].is_null() {
                 row.insert(key.into(), body[key].clone());
             }
@@ -499,7 +605,14 @@ impl AdminSettingController {
             }
         }
         if let Some(currencies) = body["currencies"].as_array() {
-            replace_pivots("channel_currencies", "channel_id", "currency_id", id, currencies).await;
+            replace_pivots(
+                "channel_currencies",
+                "channel_id",
+                "currency_id",
+                id,
+                currencies,
+            )
+            .await;
             if let Some(base_currency_id) = body["base_currency_id"].as_i64() {
                 let _ = db::execute(
                     "INSERT OR IGNORE INTO `channel_currencies` (`channel_id`, `currency_id`) VALUES (?, ?)",
@@ -508,7 +621,10 @@ impl AdminSettingController {
                 .await;
             }
         }
-        resource(Value::Array(Vec::new()), "The channel has been updated successfully.")
+        resource(
+            Value::Array(Vec::new()),
+            "The channel has been updated successfully.",
+        )
     }
 
     /// `POST /api/admin/settings/channels` - `{code, name, locales: [id],
@@ -516,7 +632,11 @@ impl AdminSettingController {
     /// timezone, hostname, theme}`.
     pub async fn store_channel(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("code".into(), "The code field is required.".into())]);
         };
         let taken = db::select_one(
@@ -527,7 +647,10 @@ impl AdminSettingController {
         .ok()
         .flatten();
         if taken.is_some() {
-            return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+            return validation_error(vec![(
+                "code".into(),
+                "The code has already been taken.".into(),
+            )]);
         }
         let channel_id = match db::insert(
             "channels",
@@ -563,8 +686,22 @@ impl AdminSettingController {
                 .await;
             }
         }
-        replace_pivots("channel_locales", "channel_id", "locale_id", channel_id, &locale_values).await;
-        replace_pivots("channel_currencies", "channel_id", "currency_id", channel_id, &currencies).await;
+        replace_pivots(
+            "channel_locales",
+            "channel_id",
+            "locale_id",
+            channel_id,
+            &locale_values,
+        )
+        .await;
+        replace_pivots(
+            "channel_currencies",
+            "channel_id",
+            "currency_id",
+            channel_id,
+            &currencies,
+        )
+        .await;
         // Si era el primer canal, su locale por defecto alimenta la caché del
         // core: invalidada tras la creación.
         crate::support::core::invalidate_default_locale_cache();
@@ -578,7 +715,10 @@ impl AdminSettingController {
                 .await;
             }
         }
-        resource(json!({"id": channel_id}), "The channel has been created successfully.")
+        resource(
+            json!({"id": channel_id}),
+            "The channel has been created successfully.",
+        )
     }
 
     /// `DELETE /api/admin/settings/channels/{id}` - el canal por defecto (id 1)
@@ -592,7 +732,10 @@ impl AdminSettingController {
             );
         }
         match db::delete("channels", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The channel has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The channel has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -604,12 +747,9 @@ impl AdminSettingController {
     /// `GET /api/admin/settings/taxes/categories` - con sus tarifas anidadas.
     pub async fn tax_categories(admin: auth::Admin) -> Response {
         let _ = admin;
-        let mut rows = db::select(
-            "SELECT * FROM `tax_categories` ORDER BY `id`",
-            &[],
-        )
-        .await
-        .unwrap_or_default();
+        let mut rows = db::select("SELECT * FROM `tax_categories` ORDER BY `id`", &[])
+            .await
+            .unwrap_or_default();
         for row in rows.iter_mut() {
             let category_id = row["id"].as_i64().unwrap_or(0);
             let rates = db::select(
@@ -631,7 +771,11 @@ impl AdminSettingController {
     /// `POST /api/admin/settings/taxes/categories` - `{code, name, description?, tax_rates?: [id]}`.
     pub async fn store_tax_category(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("code".into(), "The code field is required.".into())]);
         };
         let taken = db::select_one(
@@ -642,7 +786,10 @@ impl AdminSettingController {
         .ok()
         .flatten();
         if taken.is_some() {
-            return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+            return validation_error(vec![(
+                "code".into(),
+                "The code has already been taken.".into(),
+            )]);
         }
         let category_id = match db::insert(
             "tax_categories",
@@ -660,7 +807,10 @@ impl AdminSettingController {
             Err(error) => return error.into(),
         };
         replace_tax_rate_pivots(category_id, &body).await;
-        resource(json!({"id": category_id}), "The tax category has been created successfully.")
+        resource(
+            json!({"id": category_id}),
+            "The tax category has been created successfully.",
+        )
     }
 
     /// `PUT /api/admin/settings/taxes/categories/edit/{id}`.
@@ -671,7 +821,11 @@ impl AdminSettingController {
     ) -> Response {
         let _ = admin;
         let mut row = Map::new();
-        if let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             row.insert("code".into(), json!(code));
         }
         for key in ["name", "description"] {
@@ -685,14 +839,20 @@ impl AdminSettingController {
             Err(error) => return error.into(),
         }
         replace_tax_rate_pivots(id, &body).await;
-        resource(Value::Array(Vec::new()), "The tax category has been updated successfully.")
+        resource(
+            Value::Array(Vec::new()),
+            "The tax category has been updated successfully.",
+        )
     }
 
     /// `DELETE /api/admin/settings/taxes/categories/{id}`.
     pub async fn destroy_tax_category(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("tax_categories", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The tax category has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The tax category has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -700,7 +860,9 @@ impl AdminSettingController {
     /// `GET /api/admin/settings/taxes/rates`.
     pub async fn tax_rates(admin: auth::Admin) -> Response {
         let _ = admin;
-        let rows = db::select("SELECT * FROM `tax_rates` ORDER BY `id`", &[]).await.unwrap_or_default();
+        let rows = db::select("SELECT * FROM `tax_rates` ORDER BY `id`", &[])
+            .await
+            .unwrap_or_default();
         resource(json!(rows), Value::Null)
     }
 
@@ -721,11 +883,22 @@ impl AdminSettingController {
     /// `POST /api/admin/settings/taxes/rates`.
     pub async fn store_tax_rate(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        if body["identifier"].as_str().map(str::trim).unwrap_or_default().is_empty() {
-            return validation_error(vec![("identifier".into(), "The identifier field is required.".into())]);
+        if body["identifier"]
+            .as_str()
+            .map(str::trim)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            return validation_error(vec![(
+                "identifier".into(),
+                "The identifier field is required.".into(),
+            )]);
         }
         match db::insert("tax_rates", &Self::tax_rate_row(&body)).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The tax rate has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The tax rate has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -738,7 +911,10 @@ impl AdminSettingController {
     ) -> Response {
         let _ = admin;
         match db::update("tax_rates", id, &Self::tax_rate_row(&body)).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The tax rate has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The tax rate has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -747,7 +923,10 @@ impl AdminSettingController {
     pub async fn destroy_tax_rate(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("tax_rates", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The tax rate has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The tax rate has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -774,7 +953,10 @@ impl AdminSettingController {
     pub async fn store_exchange_rate(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
         let Some(target) = body["target_currency"].as_i64() else {
-            return validation_error(vec![("target_currency".into(), "The target currency field is required.".into())]);
+            return validation_error(vec![(
+                "target_currency".into(),
+                "The target currency field is required.".into(),
+            )]);
         };
         let taken = db::select_one(
             "SELECT `id` FROM `currency_exchange_rates` WHERE `target_currency` = ? LIMIT 1",
@@ -800,7 +982,10 @@ impl AdminSettingController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The exchange rate has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The exchange rate has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -819,7 +1004,10 @@ impl AdminSettingController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The exchange rate has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The exchange rate has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -828,7 +1016,10 @@ impl AdminSettingController {
     pub async fn destroy_exchange_rate(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("currency_exchange_rates", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The exchange rate has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The exchange rate has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -861,7 +1052,10 @@ impl AdminSettingController {
     pub async fn save_configuration(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
         let Some(values) = body["values"].as_object() else {
-            return validation_error(vec![("values".into(), "The values field is required.".into())]);
+            return validation_error(vec![(
+                "values".into(),
+                "The values field is required.".into(),
+            )]);
         };
         // La conexión IA tiene su propio endpoint con validaciones y
         // enmascarado (y write-only en la clave): no se escribe por aquí,
@@ -886,7 +1080,10 @@ impl AdminSettingController {
             };
             upsert_core_config(code.clone(), value).await;
         }
-        resource(Value::Array(Vec::new()), "The configuration has been saved.")
+        resource(
+            Value::Array(Vec::new()),
+            "The configuration has been saved.",
+        )
     }
 
     // ------------------------------------------------------------------
@@ -940,23 +1137,38 @@ impl AdminSettingController {
                     "Save the AI connection (format, base URL, API key and model) before changing the agent switch.".into(),
                 )]);
             }
-            upsert_core_config("ai.llm.enabled".into(), if enabled { "1" } else { "0" }.into()).await;
+            upsert_core_config(
+                "ai.llm.enabled".into(),
+                if enabled { "1" } else { "0" }.into(),
+            )
+            .await;
             let mut state = values;
-            state.insert("enabled".into(), Value::String(if enabled { "1" } else { "0" }.into()));
+            state.insert(
+                "enabled".into(),
+                Value::String(if enabled { "1" } else { "0" }.into()),
+            );
             return resource(
                 json!(ai_payload_from(state)),
                 "The agent switch has been updated.",
             );
         }
 
-        let api_format = body["api_format"].as_str().unwrap_or_default().trim().to_string();
+        let api_format = body["api_format"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let base_url = body["base_url"]
             .as_str()
             .unwrap_or_default()
             .trim()
             .trim_end_matches('/')
             .to_string();
-        let model = body["model"].as_str().unwrap_or_default().trim().to_string();
+        let model = body["model"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let plan = body["plan"].as_str().unwrap_or_default().trim().to_string();
         let enabled = body["enabled"].as_bool().unwrap_or(false);
 
@@ -985,7 +1197,8 @@ impl AdminSettingController {
 
         // La conexión cambió (formato, base URL, modelo o clave): el último
         // test ya no describe la conexión guardada y deja de contar.
-        let connection_changed = values.get("api_format").and_then(Value::as_str) != Some(api_format.as_str())
+        let connection_changed = values.get("api_format").and_then(Value::as_str)
+            != Some(api_format.as_str())
             || values.get("base_url").and_then(Value::as_str) != Some(base_url.as_str())
             || values.get("model").and_then(Value::as_str) != Some(model.as_str())
             || api_key.is_some();
@@ -994,7 +1207,11 @@ impl AdminSettingController {
         upsert_core_config("ai.llm.base_url".into(), base_url.clone()).await;
         upsert_core_config("ai.llm.model".into(), model.clone()).await;
         upsert_core_config("ai.llm.plan".into(), plan.clone()).await;
-        upsert_core_config("ai.llm.enabled".into(), if enabled { "1" } else { "0" }.into()).await;
+        upsert_core_config(
+            "ai.llm.enabled".into(),
+            if enabled { "1" } else { "0" }.into(),
+        )
+        .await;
         if let Some(key) = api_key.clone() {
             upsert_core_config("ai.llm.api_key".into(), key).await;
         }
@@ -1010,7 +1227,10 @@ impl AdminSettingController {
         ] {
             state.insert(code.into(), Value::String(value));
         }
-        state.insert("enabled".into(), Value::String(if enabled { "1" } else { "0" }.into()));
+        state.insert(
+            "enabled".into(),
+            Value::String(if enabled { "1" } else { "0" }.into()),
+        );
         if let Some(key) = api_key {
             state.insert("api_key".into(), Value::String(key));
         }
@@ -1040,9 +1260,12 @@ impl AdminSettingController {
                 .filter(|value| !value.is_empty())
                 .map(str::to_string)
         };
-        let (Some(api_format), Some(base_url), Some(api_key), Some(model)) =
-            (field("api_format"), field("base_url"), field("api_key"), field("model"))
-        else {
+        let (Some(api_format), Some(base_url), Some(api_key), Some(model)) = (
+            field("api_format"),
+            field("base_url"),
+            field("api_key"),
+            field("model"),
+        ) else {
             return resource(
                 json!({"ok": false, "error": "Save the AI connection first: API format, base URL, API key and model are required."}),
                 Value::Null,
@@ -1079,7 +1302,11 @@ impl AdminSettingController {
                 })),
         };
 
-        let response = match request.timeout(std::time::Duration::from_secs(30)).send().await {
+        let response = match request
+            .timeout(std::time::Duration::from_secs(30))
+            .send()
+            .await
+        {
             Ok(response) => response,
             Err(error) => {
                 clear_ai_last_test().await;
@@ -1088,7 +1315,10 @@ impl AdminSettingController {
                 } else if error.is_connect() {
                     format!("Could not connect to {base}. Check the base URL, DNS and network.")
                 } else {
-                    format!("Connection failed: {}", redact_secret(&error.to_string(), &api_key))
+                    format!(
+                        "Connection failed: {}",
+                        redact_secret(&error.to_string(), &api_key)
+                    )
                 };
                 return resource(json!({"ok": false, "error": hint}), Value::Null);
             }
@@ -1102,7 +1332,9 @@ impl AdminSettingController {
             // Los proveedores suelen hacer eco de la clave en sus errores
             // ("Incorrect API key provided: sk-…"): nunca devolverla tal cual.
             let provider = redact_secret(
-                provider_error_message(&body).unwrap_or_else(|| truncate(&body, 200)).as_str(),
+                provider_error_message(&body)
+                    .unwrap_or_else(|| truncate(&body, 200))
+                    .as_str(),
                 &api_key,
             );
             let hint = match code {
@@ -1121,7 +1353,9 @@ impl AdminSettingController {
         }
 
         let parsed: Value = larust_support::serde_json::from_str(&body).unwrap_or(Value::Null);
-        let Some(reply) = extract_reply(&parsed, api_format.as_str()).filter(|reply| !reply.is_empty()) else {
+        let Some(reply) =
+            extract_reply(&parsed, api_format.as_str()).filter(|reply| !reply.is_empty())
+        else {
             clear_ai_last_test().await;
             return resource(
                 json!({"ok": false, "error": format!("Unexpected response shape from the provider: {}", redact_secret(&truncate(&body, 200), &api_key))}),
@@ -1146,29 +1380,7 @@ impl AdminSettingController {
     /// `visible` solo con conexión completa + último test correcto + activada.
     pub async fn ai_status(admin: auth::Admin) -> Response {
         let _ = admin;
-        let values = ai_values().await;
-        let present = |name: &str| {
-            values
-                .get(name)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .is_some()
-        };
-        let has_config = ["api_format", "base_url", "api_key", "model"]
-            .iter()
-            .all(|name| present(name));
-        let enabled = values.get("enabled").and_then(Value::as_str) == Some("1");
-        let tested_ok = values.get("last_test_ok").and_then(Value::as_str) == Some("1");
-        resource(
-            json!({
-                "visible": has_config && enabled && tested_ok,
-                "enabled": enabled,
-                "has_config": has_config,
-                "tested_ok": tested_ok,
-            }),
-            Value::Null,
-        )
+        resource(json!(ai_gate().await), Value::Null)
     }
 
     /// `GET /api/admin/appearance/sections` - home sections of the channel.
@@ -1192,19 +1404,20 @@ impl AdminSettingController {
     /// `GET /api/admin/settings/inventory-sources`.
     pub async fn inventory_sources(admin: auth::Admin) -> Response {
         let _ = admin;
-        let rows = db::select(
-            "SELECT * FROM `inventory_sources` ORDER BY `id`",
-            &[],
-        )
-        .await
-        .unwrap_or_default();
+        let rows = db::select("SELECT * FROM `inventory_sources` ORDER BY `id`", &[])
+            .await
+            .unwrap_or_default();
         resource(json!(rows), Value::Null)
     }
 
     /// `POST /api/admin/settings/inventory-sources/store` - `{code, name, ...}`.
     pub async fn store_inventory_source(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("code".into(), "The code field is required.".into())]);
         };
         let taken = db::select_one(
@@ -1215,7 +1428,10 @@ impl AdminSettingController {
         .ok()
         .flatten();
         if taken.is_some() {
-            return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+            return validation_error(vec![(
+                "code".into(),
+                "The code has already been taken.".into(),
+            )]);
         }
         match db::insert(
             "inventory_sources",
@@ -1231,7 +1447,10 @@ impl AdminSettingController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The inventory source has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The inventory source has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -1254,7 +1473,10 @@ impl AdminSettingController {
             row["status"] = json!(status);
         }
         match db::update("inventory_sources", id, &row).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The inventory source has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The inventory source has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -1264,10 +1486,16 @@ impl AdminSettingController {
     pub async fn destroy_inventory_source(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         if id == 1 {
-            return message(StatusCode::UNPROCESSABLE_ENTITY, "The default inventory source cannot be deleted.");
+            return message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "The default inventory source cannot be deleted.",
+            );
         }
         match db::delete("inventory_sources", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The inventory source has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The inventory source has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -1281,7 +1509,7 @@ async fn currency_code_taken(code: &str, except_id: i64) -> bool {
     )
     .await
     .unwrap_or(0)
-    > 0
+        > 0
 }
 
 /// `true` si el código de locale ya existe (excluyendo `except_id`).
@@ -1292,7 +1520,7 @@ async fn locale_code_taken(code: &str, except_id: i64) -> bool {
     )
     .await
     .unwrap_or(0)
-    > 0
+        > 0
 }
 
 /// Los códigos de locale acaban interpolados en SQL de grids y en URLs:
@@ -1323,7 +1551,10 @@ async fn upsert_channel_name(channel_id: i64, name: &str) {
     .unwrap_or_else(|| "en".to_string());
     let existing = db::select_one(
         "SELECT `id` FROM `channel_translations` WHERE `channel_id` = ? AND `locale` = ? LIMIT 1",
-        &[Value::from(channel_id), Value::String(default_locale.clone())],
+        &[
+            Value::from(channel_id),
+            Value::String(default_locale.clone()),
+        ],
     )
     .await
     .ok()
@@ -1383,7 +1614,9 @@ async fn replace_pivots(
 /// Reemplaza los pivotes tarifa-categoría de una tax category
 /// (`{tax_rates: [id]}` del body).
 async fn replace_tax_rate_pivots(category_id: i64, body: &Value) {
-    let Some(rates) = body["tax_rates"].as_array() else { return };
+    let Some(rates) = body["tax_rates"].as_array() else {
+        return;
+    };
     let _ = db::execute(
         "DELETE FROM `tax_categories_tax_rates` WHERE `tax_category_id` = ?",
         &[Value::from(category_id)],
@@ -1443,7 +1676,10 @@ fn ai_mask_key(key: &str) -> String {
 
 /// Host de una base URL (sin esquema, userinfo ni puerto/paths).
 fn ai_base_url_host(base_url: &str) -> String {
-    let rest = base_url.split_once("://").map(|(_, rest)| rest).unwrap_or(base_url);
+    let rest = base_url
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(base_url);
     let rest = rest.split('/').next().unwrap_or("");
     let rest = rest.rsplit('@').next().unwrap_or("");
     if let Some(stripped) = rest.strip_prefix('[') {
@@ -1497,7 +1733,7 @@ fn is_metadata_host(host: &str) -> bool {
 /// solo a loopback (Ollama/LM Studio/dev locales). Se bloquea además la
 /// metadata de cloud, corona clásica del SSRF, sin vedar las redes privadas
 /// legítimas de LLMs self-hosted.
-fn validate_ai_base_url(base_url: &str) -> Result<(), String> {
+pub(crate) fn validate_ai_base_url(base_url: &str) -> Result<(), String> {
     if !base_url.starts_with("https://") && !base_url.starts_with("http://") {
         return Err(
             "The base url must start with https:// (http:// is only allowed for localhost/127.0.0.1/::1).".into(),
@@ -1550,7 +1786,7 @@ async fn upsert_core_config(code: String, value: String) {
 
 /// Mapa `{sufijo: valor}` de los códigos `ai.llm.*` guardados
 /// (p. ej. `base_url` para `ai.llm.base_url`).
-async fn ai_values() -> Map<String, Value> {
+pub(crate) async fn ai_values() -> Map<String, Value> {
     let rows = db::select(
         "SELECT `code`, `value` FROM `core_config` \
          WHERE `code` LIKE 'ai.llm.%' AND `channel_code` IS NULL AND `locale_code` IS NULL",
@@ -1607,6 +1843,31 @@ async fn clear_ai_last_test() {
         &[],
     )
     .await;
+}
+
+/// Estado del gate del agente, compartido con `AgentController` (#80).
+/// `visible` solo con conexión completa + último test correcto + activada.
+pub(crate) async fn ai_gate() -> Value {
+    let values = ai_values().await;
+    let present = |name: &str| {
+        values
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .is_some()
+    };
+    let has_config = ["api_format", "base_url", "api_key", "model"]
+        .iter()
+        .all(|name| present(name));
+    let enabled = values.get("enabled").and_then(Value::as_str) == Some("1");
+    let tested_ok = values.get("last_test_ok").and_then(Value::as_str) == Some("1");
+    json!({
+        "visible": has_config && enabled && tested_ok,
+        "enabled": enabled,
+        "has_config": has_config,
+        "tested_ok": tested_ok,
+    })
 }
 
 /// Mensaje de error del proveedor si el body lo trae en un formato conocido
