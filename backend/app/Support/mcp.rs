@@ -2385,7 +2385,6 @@ const CART_RULE_FIELDS: &[&str] = &[
     "discount_step",
     "apply_to_shipping",
     "free_shipping",
-    "sort",
 ];
 
 const CATALOG_RULE_FIELDS: &[&str] = &[
@@ -2443,7 +2442,7 @@ async fn create_cart_rule(args: &Value) -> ApiResult<Value> {
             "discount_step": 1,
             "apply_to_shipping": 0,
             "free_shipping": 0,
-            "sort": args["sort"].as_i64().unwrap_or(0),
+            "sort_order": args["sort"].as_i64().unwrap_or(0),
             "created_at": db::now_db(),
             "updated_at": db::now_db(),
         }),
@@ -2457,20 +2456,64 @@ async fn create_cart_rule(args: &Value) -> ApiResult<Value> {
 async fn update_cart_rule(args: &Value) -> ApiResult<Value> {
     let rule_id = arg_i64(args, "rule_id", 0);
     let existing = db::find_by_id("cart_rules", rule_id).await?;
-    if existing.is_none() {
+    let Some(existing_row) = existing else {
         return Err(ApiError::not_found("Cart rule not found."));
-    }
+    };
     let mut row = whitelisted_row(args, CART_RULE_FIELDS);
-    if row.is_empty() {
-        return Err(ApiError::unprocessable("Provide at least one updatable field."));
+    // El schema expone `sort`; la columna es `sort_order` (review PR #86).
+    if let Some(sort) = args.get("sort") {
+        if !sort.is_null() {
+            row.insert("sort_order".into(), sort.clone());
+        }
     }
-    row.insert("updated_at".into(), json!(db::now_db()));
-    db::update("cart_rules", rule_id, &row).await?;
-    save_pivots(rule_id, args).await;
-    if args.get("coupon_code").is_some() || args.get("coupon_type").is_some() {
-        save_primary_coupon(rule_id, args).await;
+    // Estado efectivo para el cupón: fila existente + campos enviados.
+    // `save_primary_coupon` decide con `coupon_type` del body, así que el
+    // tipo debe resolverse combinando payload y fila existente — si la regla
+    // ya era coupon_type=2 y solo llega coupon_code, el cupón SÍ se
+    // sustituye (review PR #86).
+    let mut effective = existing_row.clone();
+    for (key, value) in &row {
+        effective.insert(key.clone(), value.clone());
     }
-    Ok(json!({"rule_id": rule_id, "updated": true, "fields": row.keys().cloned().collect::<Vec<_>>()}))
+    for field in [
+        "coupon_code",
+        "coupon_type",
+        "use_auto_generation",
+        "uses_per_coupon",
+        "usage_per_customer",
+        "ends_till",
+    ] {
+        if let Some(value) = args.get(field) {
+            effective.insert(field.to_string(), value.clone());
+        }
+    }
+    let touches_coupon = ["coupon_code", "coupon_type", "use_auto_generation"]
+        .iter()
+        .any(|field| args.get(*field).is_some());
+    // Un payload de solo cupón es válido: no toca columnas de cart_rules.
+    if row.is_empty() && !touches_coupon {
+        return Err(ApiError::unprocessable(
+            "Provide at least one updatable field.",
+        ));
+    }
+    if !row.is_empty() {
+        row.insert("updated_at".into(), json!(db::now_db()));
+        db::update("cart_rules", rule_id, &row).await?;
+    }
+    // Pivotes SOLO si el payload trae segmentación: save_pivots borra y
+    // recrea con defaults, así que incondicional reseteaba canales/grupos
+    // en cada actualización parcial (review PR #86).
+    if args.get("channels").is_some() || args.get("customer_groups").is_some() {
+        save_pivots(rule_id, args).await;
+    }
+    if touches_coupon {
+        save_primary_coupon(rule_id, &Value::Object(effective)).await;
+    }
+    let mut fields: Vec<String> = row.keys().cloned().collect();
+    if touches_coupon {
+        fields.push("coupon".into());
+    }
+    Ok(json!({"rule_id": rule_id, "updated": true, "fields": fields}))
 }
 
 async fn delete_cart_rule(rule_id: i64) -> ApiResult<Value> {
@@ -2478,8 +2521,11 @@ async fn delete_cart_rule(rule_id: i64) -> ApiResult<Value> {
     if existing.is_none() {
         return Err(ApiError::not_found("Cart rule not found."));
     }
-    // Limpieza explícita de dependientes: el cascade por FK no se aplica en
-    // sqlite (verificado E2E: quedaba el cupón primario huérfano, r5 #85).
+    // La fila raíz se borra PRIMERO y los errores se PROPAGAN: si el DELETE
+    // raíz fallara, la regla no quedaría viva sin sus cupones/pivotes
+    // (review PR #86). El cascade por FK no se aplica en sqlite, por eso la
+    // limpieza de dependientes es explícita.
+    db::delete("cart_rules", rule_id).await?;
     for table in [
         "cart_rule_translations",
         "cart_rule_coupons",
@@ -2487,13 +2533,12 @@ async fn delete_cart_rule(rule_id: i64) -> ApiResult<Value> {
         "cart_rule_customer_groups",
         "cart_rule_customers",
     ] {
-        let _ = db::execute(
+        db::execute(
             &format!("DELETE FROM `{table}` WHERE `cart_rule_id` = ?"),
             &[Value::from(rule_id)],
         )
-        .await;
+        .await?;
     }
-    db::delete("cart_rules", rule_id).await?;
     Ok(json!({"rule_id": rule_id, "deleted": true}))
 }
 
@@ -2522,7 +2567,7 @@ async fn create_catalog_rule(args: &Value) -> ApiResult<Value> {
     )
     .await?;
     catalog_rules::save_pivots(rule_id, args).await;
-    let _ = catalog_rules::reindex_all().await;
+    catalog_rules::reindex_all().await?;
     Ok(json!({"id": rule_id, "created": true, "name": name}))
 }
 
@@ -2544,8 +2589,30 @@ async fn update_catalog_rule(args: &Value) -> ApiResult<Value> {
     }
     row.insert("updated_at".into(), json!(db::now_db()));
     db::update("catalog_rules", rule_id, &row).await?;
+    let touches_pivots = args
+        .as_object()
+        .map(|object| {
+            object
+                .keys()
+                .any(|key| key == "channels" || key == "customer_groups")
+        })
+        .unwrap_or(false);
     catalog_rules::save_pivots(rule_id, args).await;
-    let _ = catalog_rules::reindex_all().await;
+    // Reindex solo cuando cambian campos que afectan al precio, y con el
+    // error propagado (review PR #86).
+    let price_fields = [
+        "status",
+        "condition_type",
+        "conditions",
+        "action_type",
+        "discount_amount",
+        "starts_from",
+        "ends_till",
+        "sort_order",
+    ];
+    if price_fields.iter().any(|field| row.contains_key(*field)) || touches_pivots {
+        catalog_rules::reindex_all().await?;
+    }
     Ok(json!({"rule_id": rule_id, "updated": true, "fields": row.keys().cloned().collect::<Vec<_>>()}))
 }
 
@@ -2554,21 +2621,23 @@ async fn delete_catalog_rule(rule_id: i64) -> ApiResult<Value> {
     if existing.is_none() {
         return Err(ApiError::not_found("Catalog rule not found."));
     }
-    // Limpieza explícita (el cascade por FK no se aplica en sqlite, r5 #85)
-    // y reindexado para dejar product_price_indices consistente.
+    // La fila raíz PRIMERO (errores propagados), luego dependientes y
+    // reindexado con error propagado: sin esto, un fallo dejaba o la regla
+    // desvalada o índices con el descuento de una regla borrada
+    // (review PR #86).
+    db::delete("catalog_rules", rule_id).await?;
     for table in [
         "catalog_rule_products",
         "catalog_rule_product_prices",
         "catalog_rule_channels",
         "catalog_rule_customer_groups",
     ] {
-        let _ = db::execute(
+        db::execute(
             &format!("DELETE FROM `{table}` WHERE `catalog_rule_id` = ?"),
             &[Value::from(rule_id)],
         )
-        .await;
+        .await?;
     }
-    db::delete("catalog_rules", rule_id).await?;
-    let _ = catalog_rules::reindex_all().await;
+    catalog_rules::reindex_all().await?;
     Ok(json!({"rule_id": rule_id, "deleted": true}))
 }
