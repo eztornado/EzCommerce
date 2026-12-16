@@ -403,19 +403,23 @@ impl AgentController {
                     .map(|bytes| (mime, url.to_string(), bytes))
             },
         );
-        // Recorte (review PR #84 r4): deja sitio para el turno nuevo
+        // Recorte (review PR #84 r4/r5): deja sitio para el turno nuevo
         // (HISTORY_WINDOW - 1; run() re-trunca tras el push y split_off
-        // conserva la COLA) y descarta turnos iniciales no-user: en
-        // Anthropic `llm_chat` ignora los turnos no-user del inicio, así
-        // que el historial debe empezar por un turno `user`.
+        // conserva la COLA) y descarta solo los turnos ASSISTANT iniciales
+        // hasta el primer user — en Anthropic `llm_chat` ignora los turnos
+        // no-user del inicio, así que el historial debe empezar por un
+        // turno `user`. Forma while (r5): más simple que position+drain y
+        // sin la rama de clear, inalcanzable con la alternancia real
+        // user/assistant pero mejor sin código muerto.
         let max_previous = agent::HISTORY_WINDOW.saturating_sub(1);
         if history.len() > max_previous {
             history = history.split_off(history.len() - max_previous);
         }
-        if let Some(index) = history.iter().position(|turn| turn.role == "user") {
-            history.drain(..index);
-        } else {
-            history.clear();
+        while history
+            .first()
+            .is_some_and(|turn| turn.role == "assistant")
+        {
+            history.remove(0);
         }
 
         // Conexión LLM validada desde la config (#79).
