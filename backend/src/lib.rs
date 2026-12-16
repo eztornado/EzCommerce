@@ -1,25 +1,25 @@
 #![recursion_limit = "512"]
 
-#[path = "../config/mod.rs"]
-pub mod config;
-#[path = "../database/mod.rs"]
-pub mod database;
 #[path = "../app/Console/Commands/mod.rs"]
 pub mod commands;
+#[path = "../config/mod.rs"]
+pub mod config;
 #[path = "../app/Http/Controllers/mod.rs"]
 pub mod controllers;
-#[path = "../app/Http/Middleware/mod.rs"]
-pub mod middleware;
+#[path = "../database/mod.rs"]
+pub mod database;
 #[path = "../app/Mail/mod.rs"]
 pub mod mail;
+#[path = "../app/Http/Middleware/mod.rs"]
+pub mod middleware;
 #[path = "../app/Models/mod.rs"]
 pub mod models;
-#[path = "../app/Support/mod.rs"]
-pub mod support;
-#[path = "../database/seeders/mod.rs"]
-pub mod seeders;
 #[path = "../routes/mod.rs"]
 pub mod routes;
+#[path = "../database/seeders/mod.rs"]
+pub mod seeders;
+#[path = "../app/Support/mod.rs"]
+pub mod support;
 
 use larust_support::axum::http::{HeaderValue, Method};
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -108,8 +108,7 @@ fn cors_layer() -> CorsLayer {
         {
             return true;
         }
-        let localhost =
-            regex::Regex::new(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$").unwrap();
+        let localhost = regex::Regex::new(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$").unwrap();
         localhost.is_match(&origin)
     });
 

@@ -89,10 +89,7 @@ async fn confirm_from_session(session: &Value, channel_code: &str) -> ApiResult<
         .as_str()
         .unwrap_or("eur")
         .to_ascii_uppercase();
-    let mut amount = stripe::major_units(
-        session["amount_total"].as_i64().unwrap_or(0),
-        &currency,
-    );
+    let mut amount = stripe::major_units(session["amount_total"].as_i64().unwrap_or(0), &currency);
     if amount <= 0.0 {
         if let Ok(Some(order)) = db::find_by_id("orders", order_id).await {
             amount = order["grand_total"]
@@ -114,9 +111,10 @@ async fn confirm_from_session(session: &Value, channel_code: &str) -> ApiResult<
     }
     if !payment_intent.is_empty() {
         if let Ok(intent) = stripe::retrieve_payment_intent(&config, payment_intent).await {
-            if let (Some(target), Some(details)) =
-                (data.as_object_mut(), stripe::payment_details(&intent).as_object())
-            {
+            if let (Some(target), Some(details)) = (
+                data.as_object_mut(),
+                stripe::payment_details(&intent).as_object(),
+            ) {
                 for (key, value) in details {
                     target.insert(key.clone(), value.clone());
                 }
@@ -365,8 +363,7 @@ impl StripeController {
                 }
             }
             let _ = sales::cancel_order(order_id).await;
-            let _ =
-                sales::mark_payment_failed(order_id, "Payment canceled by the customer.").await;
+            let _ = sales::mark_payment_failed(order_id, "Payment canceled by the customer.").await;
             reactivate_cart(&order).await;
         }
         Redirect::to(&format!("{origin}/checkout?canceled=1")).into_response()
@@ -390,7 +387,10 @@ impl StripeController {
         };
         let config = stripe::load(order["channel_name"].as_str().unwrap_or("default")).await;
         if config.secret_key.is_empty() {
-            return message(StatusCode::INTERNAL_SERVER_ERROR, "Stripe is not configured.");
+            return message(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Stripe is not configured.",
+            );
         }
         let session = match stripe::retrieve_checkout_session(&config, session_id).await {
             Ok(session) => session,

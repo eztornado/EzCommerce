@@ -58,7 +58,11 @@ impl AdminCommunicationController {
     /// `POST /api/admin/marketing/communications/templates/store` - `{name, status, content}`.
     pub async fn store_template(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(name) = body["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = body["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("name".into(), "The name field is required.".into())]);
         };
         match db::insert(
@@ -73,7 +77,10 @@ impl AdminCommunicationController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The template has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The template has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -96,7 +103,10 @@ impl AdminCommunicationController {
             row["content"] = json!(content);
         }
         match db::update("marketing_templates", id, &row).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The template has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The template has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -105,7 +115,10 @@ impl AdminCommunicationController {
     pub async fn destroy_template(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("marketing_templates", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The template has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The template has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -117,19 +130,20 @@ impl AdminCommunicationController {
     /// `GET /api/admin/marketing/communications/events`.
     pub async fn events(admin: auth::Admin) -> Response {
         let _ = admin;
-        let rows = db::select(
-            "SELECT * FROM `marketing_events` ORDER BY `id` DESC",
-            &[],
-        )
-        .await
-        .unwrap_or_default();
+        let rows = db::select("SELECT * FROM `marketing_events` ORDER BY `id` DESC", &[])
+            .await
+            .unwrap_or_default();
         resource(json!(rows), Value::Null)
     }
 
     /// `POST /api/admin/marketing/communications/events/store` - `{name, description?, date?}`.
     pub async fn store_event(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(name) = body["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = body["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("name".into(), "The name field is required.".into())]);
         };
         match db::insert(
@@ -144,7 +158,10 @@ impl AdminCommunicationController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The event has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The event has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -160,7 +177,11 @@ impl AdminCommunicationController {
         if exists.is_none() {
             return message(StatusCode::NOT_FOUND, "Event not found.");
         }
-        let Some(name) = body["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = body["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("name".into(), "The name field is required.".into())]);
         };
         match db::update(
@@ -175,7 +196,10 @@ impl AdminCommunicationController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The event has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The event has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -184,7 +208,10 @@ impl AdminCommunicationController {
     pub async fn destroy_event(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("marketing_events", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The event has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The event has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -239,7 +266,10 @@ impl AdminCommunicationController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The campaign has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The campaign has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -257,13 +287,20 @@ impl AdminCommunicationController {
                 row[key] = json!(value);
             }
         }
-        for key in ["customer_group_id", "marketing_template_id", "marketing_event_id"] {
+        for key in [
+            "customer_group_id",
+            "marketing_template_id",
+            "marketing_event_id",
+        ] {
             if !body[key].is_null() {
                 row[key] = body[key].clone();
             }
         }
         match db::update("marketing_campaigns", id, &row).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The campaign has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The campaign has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -272,7 +309,10 @@ impl AdminCommunicationController {
     pub async fn destroy_campaign(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("marketing_campaigns", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The campaign has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The campaign has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -283,25 +323,35 @@ impl AdminCommunicationController {
     /// enviada (`spooling = 1`).
     pub async fn send_campaign(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
-        let campaign = db::find_by_id("marketing_campaigns", id).await.ok().flatten();
+        let campaign = db::find_by_id("marketing_campaigns", id)
+            .await
+            .ok()
+            .flatten();
         let Some(campaign) = campaign else {
             return message(StatusCode::NOT_FOUND, "Campaign not found.");
         };
         let template_id = campaign["marketing_template_id"].as_i64().unwrap_or(0);
         let template = if template_id > 0 {
-            db::find_by_id("marketing_templates", template_id).await.ok().flatten()
+            db::find_by_id("marketing_templates", template_id)
+                .await
+                .ok()
+                .flatten()
         } else {
             None
         };
         let Some(template) = template else {
-            return message(StatusCode::UNPROCESSABLE_ENTITY, "The campaign has no valid template.");
+            return message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "The campaign has no valid template.",
+            );
         };
         let content = template["content"].as_str().unwrap_or_default().to_string();
         let subject = campaign["subject"].as_str().unwrap_or_default().to_string();
 
         let group_id = campaign["customer_group_id"].as_i64();
         let mut sql = "SELECT `id`, `email`, `first_name`, `last_name` FROM `customers` \
-             WHERE `status` = 1 AND `subscribed_to_news_letter` = 1".to_string();
+             WHERE `status` = 1 AND `subscribed_to_news_letter` = 1"
+            .to_string();
         let mut binds: Vec<Value> = Vec::new();
         if let Some(group_id) = group_id {
             sql.push_str(" AND `customer_group_id` = ?");

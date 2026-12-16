@@ -55,6 +55,10 @@ export function AiSettingsPage() {
       setStatus(await api.adminGet('admin/settings/ai/status'));
     } catch {
       /* sin estado no bloqueamos la página */
+    } finally {
+      // El chat flotante (#81) escucha este evento para mostrarse/ocultarse
+      // al momento de cambiar el interruptor o el resultado del test.
+      window.dispatchEvent(new Event('ai-agent-status'));
     }
   }, []);
 

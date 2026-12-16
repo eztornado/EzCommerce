@@ -142,7 +142,10 @@ impl DataGrid {
                     }
                 }
                 "integer" | "decimal" => {
-                    if let Some(number) = value.as_f64().or_else(|| value.as_str().and_then(|s| s.parse().ok())) {
+                    if let Some(number) = value
+                        .as_f64()
+                        .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
+                    {
                         clauses.push(format!("{sql} = ?"));
                         binds.push(Value::from(number));
                     }
@@ -152,12 +155,19 @@ impl DataGrid {
                     match value {
                         Value::Array(range) if range.len() == 2 => {
                             clauses.push(format!("{sql} >= ? AND {sql} <= ?"));
-                            binds.push(Value::String(range[0].as_str().unwrap_or_default().to_string()));
-                            binds.push(Value::String(range[1].as_str().unwrap_or_default().to_string()));
+                            binds.push(Value::String(
+                                range[0].as_str().unwrap_or_default().to_string(),
+                            ));
+                            binds.push(Value::String(
+                                range[1].as_str().unwrap_or_default().to_string(),
+                            ));
                         }
                         scalar => {
                             clauses.push(format!("{sql} LIKE ?"));
-                            binds.push(Value::String(format!("%{}%", scalar.as_str().unwrap_or_default())));
+                            binds.push(Value::String(format!(
+                                "%{}%",
+                                scalar.as_str().unwrap_or_default()
+                            )));
                         }
                     }
                 }
@@ -175,7 +185,10 @@ impl DataGrid {
                     }
                     scalar => {
                         clauses.push(format!("{sql} LIKE ?"));
-                        binds.push(Value::String(format!("%{}%", scalar.as_str().unwrap_or_default())));
+                        binds.push(Value::String(format!(
+                            "%{}%",
+                            scalar.as_str().unwrap_or_default()
+                        )));
                     }
                 },
             }
@@ -344,18 +357,22 @@ impl DataGrid {
 
 /// Builds the column list from a compact spec
 /// `[(index, label, kind, searchable, filterable, sortable)]`.
-pub fn columns(spec: &[(&'static str, &'static str, &'static str, bool, bool, bool)]) -> Vec<Column> {
+pub fn columns(
+    spec: &[(&'static str, &'static str, &'static str, bool, bool, bool)],
+) -> Vec<Column> {
     spec.iter()
-        .map(|(index, label, kind, searchable, filterable, sortable)| Column {
-            index,
-            label,
-            kind,
-            searchable: *searchable,
-            filterable: *filterable,
-            sortable: *sortable,
-            source: None,
-            options: None,
-        })
+        .map(
+            |(index, label, kind, searchable, filterable, sortable)| Column {
+                index,
+                label,
+                kind,
+                searchable: *searchable,
+                filterable: *filterable,
+                sortable: *sortable,
+                source: None,
+                options: None,
+            },
+        )
         .collect()
 }
 

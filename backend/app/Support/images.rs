@@ -50,18 +50,9 @@ fn encode_jpeg(image: &DynamicImage) -> ApiResult<Vec<u8>> {
 fn encode_png(image: &DynamicImage) -> ApiResult<Vec<u8>> {
     let rgba = image.to_rgba8();
     let mut output = Vec::new();
-    PngEncoder::new_with_quality(
-        &mut output,
-        CompressionType::Fast,
-        PngFilter::Adaptive,
-    )
-    .write_image(
-        &rgba,
-        rgba.width(),
-        rgba.height(),
-        ExtendedColorType::Rgba8,
-    )
-    .map_err(|error| ApiError::internal(format!("PNG encoding failed: {error}")))?;
+    PngEncoder::new_with_quality(&mut output, CompressionType::Fast, PngFilter::Adaptive)
+        .write_image(&rgba, rgba.width(), rgba.height(), ExtendedColorType::Rgba8)
+        .map_err(|error| ApiError::internal(format!("PNG encoding failed: {error}")))?;
     Ok(output)
 }
 
@@ -69,12 +60,7 @@ fn encode_avif(image: &DynamicImage) -> ApiResult<Vec<u8>> {
     let rgba = image.to_rgba8();
     let mut output = Vec::new();
     AvifEncoder::new_with_speed_quality(&mut output, AVIF_SPEED, AVIF_QUALITY)
-        .write_image(
-            &rgba,
-            rgba.width(),
-            rgba.height(),
-            ExtendedColorType::Rgba8,
-        )
+        .write_image(&rgba, rgba.width(), rgba.height(), ExtendedColorType::Rgba8)
         .map_err(|error| ApiError::internal(format!("AVIF encoding failed: {error}")))?;
     Ok(output)
 }
@@ -142,12 +128,7 @@ fn base_stem(filename: &str) -> String {
 /// Processes a product upload synchronously (call it inside
 /// `spawn_blocking`). Returns the main path plus responsive variants.
 pub fn process_product_image(bytes: &[u8], original_filename: &str) -> ApiResult<Value> {
-    process_responsive_image(
-        bytes,
-        original_filename,
-        "products",
-        &PRODUCT_TARGET_WIDTHS,
-    )
+    process_responsive_image(bytes, original_filename, "products", &PRODUCT_TARGET_WIDTHS)
 }
 
 /// Responsive hero/banner upload (same pipeline, wider sizes).
@@ -167,8 +148,9 @@ fn process_responsive_image(
         &uuid::Uuid::new_v4().simple().to_string()[..8]
     );
     let dir = crate::paths().join("public/storage").join(folder);
-    std::fs::create_dir_all(&dir)
-        .map_err(|error| ApiError::internal(format!("Unable to create the image folder: {error}")))?;
+    std::fs::create_dir_all(&dir).map_err(|error| {
+        ApiError::internal(format!("Unable to create the image folder: {error}"))
+    })?;
 
     // SVG is kept as-is (vector, no raster variants).
     if looks_like_svg(bytes, original_filename) {
@@ -187,7 +169,9 @@ fn process_responsive_image(
 
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|error| ApiError::unprocessable(format!("Unable to detect the image format: {error}")))?;
+        .map_err(|error| {
+            ApiError::unprocessable(format!("Unable to detect the image format: {error}"))
+        })?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8_000);
     limits.max_image_height = Some(8_000);
@@ -200,7 +184,9 @@ fn process_responsive_image(
     let image = apply_exif_orientation(image, bytes);
     let (source_width, source_height) = image.dimensions();
     if source_width == 0 || source_height == 0 {
-        return Err(ApiError::unprocessable("The image has no valid dimensions."));
+        return Err(ApiError::unprocessable(
+            "The image has no valid dimensions.",
+        ));
     }
 
     let has_alpha = image.color().has_alpha();
@@ -301,10 +287,7 @@ pub fn image_resource(path: &str, alt: &str) -> Value {
     let Some(metadata) = metadata_for(path) else {
         return json!({ "url": url, "alt": alt });
     };
-    let variants = metadata["variants"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let variants = metadata["variants"].as_array().cloned().unwrap_or_default();
     let mut fallback_srcset = Vec::new();
     let mut avif_srcset = Vec::new();
     for variant in &variants {

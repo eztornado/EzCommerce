@@ -72,9 +72,7 @@ fn summary(method: &str, path: &str, name: Option<&str>) -> String {
 }
 
 fn operation_id(method: &str, path: &str) -> String {
-    let cleaned = path
-        .replace(['{', '}', '/'], "_")
-        .replace(['-', '.'], "_");
+    let cleaned = path.replace(['{', '}', '/'], "_").replace(['-', '.'], "_");
     format!("{}_{}", method, cleaned.trim_matches('_'))
 }
 

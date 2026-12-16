@@ -39,9 +39,36 @@ impl AdminCmsController {
             alias: "cp",
             primary: "cp.id",
             columns: vec![
-                datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("cp.id"), options: None },
-                datagrid::Column { index: "page_title", label: "Title", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("ct.page_title"), options: None },
-                datagrid::Column { index: "url_key", label: "URL Key", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("ct.url_key"), options: None },
+                datagrid::Column {
+                    index: "id",
+                    label: "ID",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("cp.id"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "page_title",
+                    label: "Title",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("ct.page_title"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "url_key",
+                    label: "URL Key",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("ct.url_key"),
+                    options: None,
+                },
             ],
             joins: vec![
                 "LEFT JOIN `cms_page_translations` `ct` ON `ct`.`cms_page_id` = `cp`.`id`".into(),
@@ -97,10 +124,7 @@ impl AdminCmsController {
     ) -> Response {
         let _ = admin;
         match crate::support::admin_crud::update_cms_page(id, &body).await {
-            Ok(_) => resource(
-                json!({"id": id}),
-                "The page has been updated successfully.",
-            ),
+            Ok(_) => resource(json!({"id": id}), "The page has been updated successfully."),
             Err(error) => error.into(),
         }
     }

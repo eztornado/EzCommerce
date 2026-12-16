@@ -49,6 +49,7 @@ import {
 } from '@tabler/icons-react';
 import { useAdminAuth, useShop } from '../../store';
 import { initials, mediaUrl } from '../../lib/format';
+import { AgentChat } from './AgentChat';
 import { t } from '../../i18n';
 
 interface MenuChild {
@@ -403,6 +404,7 @@ export default function AdminShell() {
           </Suspense>
         </ErrorBoundary>
       </main>
+      <AgentChat />
     </div>
     </MantineProvider>
   );

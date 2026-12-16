@@ -34,7 +34,10 @@ impl RmaGdprController {
     /// — sólo para pedidos propios y con entregas ya facturadas/enviadas.
     pub async fn store_rma(customer: Customer, Json(body): Json<Value>) -> Response {
         let Some(order_id) = body["order_id"].as_i64() else {
-            return validation_error(vec![("order_id".into(), "The order field is required.".into())]);
+            return validation_error(vec![(
+                "order_id".into(),
+                "The order field is required.".into(),
+            )]);
         };
         let owned = db::select_one(
             "SELECT `id` FROM `orders` WHERE `id` = ? AND `customer_id` = ? LIMIT 1",
@@ -61,12 +64,10 @@ impl RmaGdprController {
             );
         }
 
-        let default_status: i64 = db::scalar_i64(
-            "SELECT `id` FROM `rma_statuses` ORDER BY `id` LIMIT 1",
-            &[],
-        )
-        .await
-        .unwrap_or(0);
+        let default_status: i64 =
+            db::scalar_i64("SELECT `id` FROM `rma_statuses` ORDER BY `id` LIMIT 1", &[])
+                .await
+                .unwrap_or(0);
 
         let rma_id = match db::insert(
             "rma",
@@ -88,12 +89,16 @@ impl RmaGdprController {
 
         let items = body["items"].as_array().cloned().unwrap_or_default();
         for item in &items {
-            let Some(order_item_id) = item["order_item_id"].as_i64() else { continue };
+            let Some(order_item_id) = item["order_item_id"].as_i64() else {
+                continue;
+            };
             let order_item = db::find_by_id("order_items", order_item_id)
                 .await
                 .ok()
                 .flatten();
-            let Some(order_item) = order_item else { continue };
+            let Some(order_item) = order_item else {
+                continue;
+            };
             if order_item["order_id"].as_i64() != Some(order_id) {
                 continue;
             }
@@ -110,19 +115,32 @@ impl RmaGdprController {
                     "resolution": item["resolution"].clone(),
                     "created_at": now(),
                     "updated_at": now(),
-                })
-                ,
+                }),
             )
             .await;
         }
 
-        resource(json!({"id": rma_id}), "The RMA has been created successfully.")
+        resource(
+            json!({"id": rma_id}),
+            "The RMA has been created successfully.",
+        )
     }
 
     /// `GET /api/customer/rma` - las solicitudes del cliente.
-    pub async fn my_rmas(customer: Customer, Query(query): Query<HashMap<String, String>>) -> Response {
-        let page = query.get("page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(1).max(1);
-        let per_page = query.get("per_page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(10).clamp(1, 100);
+    pub async fn my_rmas(
+        customer: Customer,
+        Query(query): Query<HashMap<String, String>>,
+    ) -> Response {
+        let page = query
+            .get("page")
+            .and_then(|p| p.parse::<i64>().ok())
+            .unwrap_or(1)
+            .max(1);
+        let per_page = query
+            .get("per_page")
+            .and_then(|p| p.parse::<i64>().ok())
+            .unwrap_or(10)
+            .clamp(1, 100);
         let total = db::scalar_i64(
             "SELECT COUNT(*) FROM `rma` `r` INNER JOIN `orders` `o` ON `o`.`id` = `r`.`order_id` WHERE `o`.`customer_id` = ?",
             &[Value::from(customer.id)],
@@ -178,7 +196,10 @@ impl RmaGdprController {
         .await
         .unwrap_or_default();
         let mut payload = rma;
-        payload.insert("items".into(), Value::Array(items.into_iter().map(Value::Object).collect()));
+        payload.insert(
+            "items".into(),
+            Value::Array(items.into_iter().map(Value::Object).collect()),
+        );
         resource(payload, Value::Null)
     }
 
@@ -187,11 +208,24 @@ impl RmaGdprController {
     // ------------------------------------------------------------------
 
     /// `GET /api/admin/rma` - listado paginado.
-    pub async fn admin_rmas(admin: Admin, Query(query): Query<HashMap<String, String>>) -> Response {
+    pub async fn admin_rmas(
+        admin: Admin,
+        Query(query): Query<HashMap<String, String>>,
+    ) -> Response {
         let _ = admin;
-        let page = query.get("page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(1).max(1);
-        let per_page = query.get("per_page").and_then(|p| p.parse::<i64>().ok()).unwrap_or(10).clamp(1, 100);
-        let total = db::scalar_i64("SELECT COUNT(*) FROM `rma`", &[]).await.unwrap_or(0);
+        let page = query
+            .get("page")
+            .and_then(|p| p.parse::<i64>().ok())
+            .unwrap_or(1)
+            .max(1);
+        let per_page = query
+            .get("per_page")
+            .and_then(|p| p.parse::<i64>().ok())
+            .unwrap_or(10)
+            .clamp(1, 100);
+        let total = db::scalar_i64("SELECT COUNT(*) FROM `rma`", &[])
+            .await
+            .unwrap_or(0);
         let offset = (page - 1) * per_page;
         let rows = db::select(
             "SELECT `r`.*, `rs`.`title` AS status_title, `o`.`increment_id` FROM `rma` `r` \
@@ -212,16 +246,22 @@ impl RmaGdprController {
     }
 
     /// `POST /api/admin/rma/status/{id}` - `{rma_status_id}`.
-    pub async fn admin_update_status(admin: Admin, Path(id): Path<i64>, Json(body): Json<Value>) -> Response {
+    pub async fn admin_update_status(
+        admin: Admin,
+        Path(id): Path<i64>,
+        Json(body): Json<Value>,
+    ) -> Response {
         let _ = admin;
         let Some(status_id) = body["rma_status_id"].as_i64() else {
-            return validation_error(vec![("rma_status_id".into(), "The status field is required.".into())]);
+            return validation_error(vec![(
+                "rma_status_id".into(),
+                "The status field is required.".into(),
+            )]);
         };
         match db::update(
             "rma",
             id,
-            &json!({"rma_status_id": status_id, "updated_at": now()})
-            ,
+            &json!({"rma_status_id": status_id, "updated_at": now()}),
         )
         .await
         {
@@ -238,7 +278,10 @@ impl RmaGdprController {
     pub async fn store_gdpr_request(customer: Customer, Json(body): Json<Value>) -> Response {
         let request_type = body["type"].as_str().unwrap_or("export").to_string();
         if !["export", "delete"].contains(&request_type.as_str()) {
-            return validation_error(vec![("type".into(), "The type must be export or delete.".into())]);
+            return validation_error(vec![(
+                "type".into(),
+                "The type must be export or delete.".into(),
+            )]);
         }
         match db::insert(
             "gdpr_data_request",
@@ -250,12 +293,14 @@ impl RmaGdprController {
                 "message": body["message"].clone(),
                 "created_at": now(),
                 "updated_at": now(),
-            })
-            ,
+            }),
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "Your request has been submitted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "Your request has been submitted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -284,7 +329,9 @@ impl RmaGdprController {
         let Some(request) = request else {
             return message(StatusCode::NOT_FOUND, "Request not found.");
         };
-        if request["type"].as_str() != Some("export") || request["status"].as_str() != Some("approved") {
+        if request["type"].as_str() != Some("export")
+            || request["status"].as_str() != Some("approved")
+        {
             return message(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "The request must be an approved export.",
@@ -360,7 +407,10 @@ impl RmaGdprController {
 
         if status == "approved" && request["type"].as_str() == Some("delete") {
             let Some(customer_id) = request["customer_id"].as_i64() else {
-                return message(StatusCode::UNPROCESSABLE_ENTITY, "The request has no customer.");
+                return message(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "The request has no customer.",
+                );
             };
             // Anonimización (borrado suave de identidad, conserva pedidos).
             let _ = db::execute(
@@ -384,12 +434,14 @@ impl RmaGdprController {
                 "status": status,
                 "revoked_at": if status == "declined" { json!(now()) } else { Value::Null },
                 "updated_at": now(),
-            })
-            ,
+            }),
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The request status has been updated."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The request status has been updated.",
+            ),
             Err(error) => error.into(),
         }
     }

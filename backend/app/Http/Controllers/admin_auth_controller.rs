@@ -38,9 +38,16 @@ const ACL: &[(&str, &str, &str)] = &[
 ];
 
 async fn role_permissions(admin: &auth::Admin) -> (String, Value) {
-    let role = db::find_by_id("roles", admin.role_id).await.ok().flatten().unwrap_or_else(db::empty_row);
+    let role = db::find_by_id("roles", admin.role_id)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(db::empty_row);
     (
-        role["permission_type"].as_str().unwrap_or("all").to_string(),
+        role["permission_type"]
+            .as_str()
+            .unwrap_or("all")
+            .to_string(),
         role["permissions"].clone(),
     )
 }

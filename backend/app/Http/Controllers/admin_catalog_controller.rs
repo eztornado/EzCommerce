@@ -33,10 +33,6 @@ async fn attr_id(code: &str) -> i64 {
     .unwrap_or(0)
 }
 
-
-
-
-
 pub async fn products_grid() -> datagrid::DataGrid {
     // El grid muestra el contenido del locale por defecto del canal, no un
     // idioma fijo.
@@ -127,19 +123,20 @@ impl AdminCatalogController {
     /// `GET /api/admin/catalog/families` - familias de atributos.
     pub async fn families(admin: auth::Admin) -> Response {
         let _ = admin;
-        let rows = db::select(
-            "SELECT * FROM `attribute_families` ORDER BY `id`",
-            &[],
-        )
-        .await
-        .unwrap_or_default();
+        let rows = db::select("SELECT * FROM `attribute_families` ORDER BY `id`", &[])
+            .await
+            .unwrap_or_default();
         resource(json!(rows), Value::Null)
     }
 
     /// `POST /api/admin/catalog/families/store` - `{code, name}`.
     pub async fn store_family(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("code".into(), "The code field is required.".into())]);
         };
         let taken = db::select_one(
@@ -150,7 +147,10 @@ impl AdminCatalogController {
         .ok()
         .flatten();
         if taken.is_some() {
-            return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+            return validation_error(vec![(
+                "code".into(),
+                "The code has already been taken.".into(),
+            )]);
         }
         match db::insert(
             "attribute_families",
@@ -165,7 +165,10 @@ impl AdminCatalogController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The attribute family has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The attribute family has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -177,12 +180,18 @@ impl AdminCatalogController {
         Json(body): Json<Value>,
     ) -> Response {
         let _ = admin;
-        let family = db::find_by_id("attribute_families", id).await.ok().flatten();
+        let family = db::find_by_id("attribute_families", id)
+            .await
+            .ok()
+            .flatten();
         let Some(family) = family else {
             return message(StatusCode::NOT_FOUND, "Family not found.");
         };
         if family["is_user_defined"].as_i64().unwrap_or(1) == 0 {
-            return message(StatusCode::UNPROCESSABLE_ENTITY, "The default family cannot be modified.");
+            return message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "The default family cannot be modified.",
+            );
         }
         match db::update(
             "attribute_families",
@@ -191,7 +200,10 @@ impl AdminCatalogController {
         )
         .await
         {
-            Ok(_) => resource(Value::Array(Vec::new()), "The attribute family has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The attribute family has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -200,12 +212,18 @@ impl AdminCatalogController {
     /// productos asignados.
     pub async fn destroy_family(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
-        let family = db::find_by_id("attribute_families", id).await.ok().flatten();
+        let family = db::find_by_id("attribute_families", id)
+            .await
+            .ok()
+            .flatten();
         let Some(family) = family else {
             return message(StatusCode::NOT_FOUND, "Family not found.");
         };
         if family["is_user_defined"].as_i64().unwrap_or(1) == 0 {
-            return message(StatusCode::UNPROCESSABLE_ENTITY, "The default family cannot be deleted.");
+            return message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "The default family cannot be deleted.",
+            );
         }
         let in_use = db::scalar_i64(
             "SELECT COUNT(*) FROM `products` WHERE `attribute_family_id` = ?",
@@ -220,7 +238,10 @@ impl AdminCatalogController {
             )]);
         }
         match db::delete("attribute_families", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The attribute family has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The attribute family has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -585,7 +606,10 @@ impl AdminCatalogController {
                 let _ = db::delete("products", id).await;
             }
         }
-        resource(Value::Array(Vec::new()), "The selected products have been deleted.")
+        resource(
+            Value::Array(Vec::new()),
+            "The selected products have been deleted.",
+        )
     }
 
     /// `POST /api/admin/catalog/products/edit/{id}/variants` - crea una
@@ -603,7 +627,11 @@ impl AdminCatalogController {
             return message(StatusCode::NOT_FOUND, "Product not found.");
         };
 
-        let Some(sku) = body["sku"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(sku) = body["sku"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("sku".into(), "The sku field is required.".into())]);
         };
         let exists = db::select_one(
@@ -614,7 +642,10 @@ impl AdminCatalogController {
         .ok()
         .flatten();
         if exists.is_some() {
-            return validation_error(vec![("sku".into(), "The sku has already been taken.".into())]);
+            return validation_error(vec![(
+                "sku".into(),
+                "The sku has already been taken.".into(),
+            )]);
         }
 
         let variant_id = match db::insert(
@@ -661,7 +692,10 @@ impl AdminCatalogController {
 
         crate::support::products::refresh_flat(variant_id).await;
         crate::support::products::refresh_flat(id).await;
-        resource(json!({"id": variant_id}), "The variant has been created successfully.")
+        resource(
+            json!({"id": variant_id}),
+            "The variant has been created successfully.",
+        )
     }
 
     /// `DELETE /api/admin/catalog/products/variants/{id}` - borra la variante
@@ -678,7 +712,10 @@ impl AdminCatalogController {
                 if parent_id > 0 {
                     crate::support::products::refresh_flat(parent_id).await;
                 }
-                resource(Value::Array(Vec::new()), "The variant has been deleted successfully.")
+                resource(
+                    Value::Array(Vec::new()),
+                    "The variant has been deleted successfully.",
+                )
             }
             Err(error) => error.into(),
         }
@@ -696,14 +733,52 @@ impl AdminCatalogController {
             alias: "c",
             primary: "c.id",
             columns: vec![
-                datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("c.id"), options: None },
-                datagrid::Column { index: "name", label: "Name", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("ct.name"), options: None },
-                datagrid::Column { index: "position", label: "Position", kind: "integer", searchable: false, filterable: false, sortable: true, source: Some("c.position"), options: None },
-                datagrid::Column { index: "status", label: "Active", kind: "boolean", searchable: false, filterable: true, sortable: true, source: Some("c.status"), options: Some(json!([
-                    {"label": "Active", "value": 1}, {"label": "Inactive", "value": 0},
-                ])) },
+                datagrid::Column {
+                    index: "id",
+                    label: "ID",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("c.id"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "name",
+                    label: "Name",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("ct.name"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "position",
+                    label: "Position",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("c.position"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "status",
+                    label: "Active",
+                    kind: "boolean",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("c.status"),
+                    options: Some(json!([
+                        {"label": "Active", "value": 1}, {"label": "Inactive", "value": 0},
+                    ])),
+                },
             ],
-            joins: vec!["LEFT JOIN `category_translations` `ct` ON `ct`.`category_id` = `c`.`id`".into()],
+            joins: vec![
+                "LEFT JOIN `category_translations` `ct` ON `ct`.`category_id` = `c`.`id`".into(),
+            ],
             where_clauses: vec![("`c`.`parent_id` IS NOT NULL".to_string(), Vec::new())],
             actions: json!([
                 {"title": "Edit", "method": "GET", "url": "/admin/catalog/categories/edit/{id}"},
@@ -720,9 +795,15 @@ impl AdminCatalogController {
     }
 
     /// `GET /api/admin/catalog/categories/tree`.
-    pub async fn categories_tree(admin: auth::Admin, Query(query): Query<HashMap<String, String>>) -> Response {
+    pub async fn categories_tree(
+        admin: auth::Admin,
+        Query(query): Query<HashMap<String, String>>,
+    ) -> Response {
         let _ = admin;
-        let locale = query.get("locale").cloned().unwrap_or_else(|| "en".to_string());
+        let locale = query
+            .get("locale")
+            .cloned()
+            .unwrap_or_else(|| "en".to_string());
         let tree = categories_tree_from(1, &locale).await;
         resource(json!(tree), Value::Null)
     }
@@ -786,11 +867,56 @@ impl AdminCatalogController {
             alias: "a",
             primary: "a.id",
             columns: vec![
-                datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("a.id"), options: None },
-                datagrid::Column { index: "code", label: "Code", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("a.code"), options: None },
-                datagrid::Column { index: "admin_name", label: "Name", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("a.admin_name"), options: None },
-                datagrid::Column { index: "type", label: "Type", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("a.type"), options: None },
-                datagrid::Column { index: "is_required", label: "Required", kind: "boolean", searchable: false, filterable: true, sortable: true, source: Some("a.is_required"), options: None },
+                datagrid::Column {
+                    index: "id",
+                    label: "ID",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("a.id"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "code",
+                    label: "Code",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("a.code"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "admin_name",
+                    label: "Name",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("a.admin_name"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "type",
+                    label: "Type",
+                    kind: "string",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("a.type"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "is_required",
+                    label: "Required",
+                    kind: "boolean",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("a.is_required"),
+                    options: None,
+                },
             ],
             joins: Vec::new(),
             where_clauses: Vec::new(),
@@ -847,14 +973,22 @@ impl AdminCatalogController {
 
     /// Reemplaza las opciones de un atributo select (`options: [{admin_name}]`).
     async fn replace_attribute_options(attribute_id: i64, body: &Value) {
-        let Some(options) = body["options"].as_array() else { return };
+        let Some(options) = body["options"].as_array() else {
+            return;
+        };
         let _ = db::execute(
             "DELETE FROM `attribute_options` WHERE `attribute_id` = ?",
             &[Value::from(attribute_id)],
         )
         .await;
         for (position, option) in options.iter().enumerate() {
-            let Some(name) = option["admin_name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else { continue };
+            let Some(name) = option["admin_name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
             let _ = db::insert(
                 "attribute_options",
                 &json!({
@@ -874,7 +1008,11 @@ impl AdminCatalogController {
     /// flags..., options?}`.
     pub async fn store_attribute(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(code) = body["code"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(code) = body["code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("code".into(), "The code field is required.".into())]);
         };
         let taken = db::select_one(
@@ -885,7 +1023,10 @@ impl AdminCatalogController {
         .ok()
         .flatten();
         if taken.is_some() {
-            return validation_error(vec![("code".into(), "The code has already been taken.".into())]);
+            return validation_error(vec![(
+                "code".into(),
+                "The code has already been taken.".into(),
+            )]);
         }
         let mut row = db::to_map(Self::attribute_row(&body));
         row.insert("code".into(), json!(code));
@@ -896,7 +1037,10 @@ impl AdminCatalogController {
             Err(error) => return error.into(),
         };
         Self::replace_attribute_options(attribute_id, &body).await;
-        resource(json!({"id": attribute_id}), "The attribute has been created successfully.")
+        resource(
+            json!({"id": attribute_id}),
+            "The attribute has been created successfully.",
+        )
     }
 
     /// `PUT /api/admin/catalog/attributes/edit/{id}` - solo user-defined.
@@ -921,7 +1065,10 @@ impl AdminCatalogController {
             Err(error) => return error.into(),
         }
         Self::replace_attribute_options(id, &body).await;
-        resource(Value::Array(Vec::new()), "The attribute has been updated successfully.")
+        resource(
+            Value::Array(Vec::new()),
+            "The attribute has been updated successfully.",
+        )
     }
 
     /// `DELETE /api/admin/catalog/attributes/{id}` - solo user-defined.
@@ -938,7 +1085,10 @@ impl AdminCatalogController {
             );
         }
         match db::delete("attributes", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The attribute has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The attribute has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -1077,15 +1227,24 @@ impl AdminCatalogController {
         });
         match slots_existing {
             Some(row) => {
-                let _ = db::update("booking_product_default_slots", row["id"].as_i64().unwrap_or(0), &slots_row).await;
+                let _ = db::update(
+                    "booking_product_default_slots",
+                    row["id"].as_i64().unwrap_or(0),
+                    &slots_row,
+                )
+                .await;
             }
             None => {
                 let mut slots_row = db::to_map(slots_row);
                 slots_row.insert("created_at".into(), json!(now()));
-                let _ = db::insert("booking_product_default_slots", &Value::Object(slots_row)).await;
+                let _ =
+                    db::insert("booking_product_default_slots", &Value::Object(slots_row)).await;
             }
         }
 
-        resource(json!({"id": booking_id}), "The booking configuration has been saved successfully.")
+        resource(
+            json!({"id": booking_id}),
+            "The booking configuration has been saved successfully.",
+        )
     }
 }

@@ -53,7 +53,11 @@ pub async fn create_product(body: &Value) -> ApiResult<i64> {
     )
     .await?;
 
-    for attribute_id in body["super_attributes"].as_array().cloned().unwrap_or_default() {
+    for attribute_id in body["super_attributes"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    {
         if let Some(attribute_id) = attribute_id.as_i64() {
             let _ = db::execute(
                 "INSERT OR IGNORE INTO `product_super_attributes` (`product_id`, `attribute_id`) VALUES (?, ?)",
@@ -82,7 +86,11 @@ pub async fn update_product(id: i64, body: &Value) -> ApiResult<()> {
         return Err(ApiError::not_found("Product not found."));
     }
 
-    if let Some(sku) = body["sku"].as_str().map(str::trim).filter(|sku| !sku.is_empty()) {
+    if let Some(sku) = body["sku"]
+        .as_str()
+        .map(str::trim)
+        .filter(|sku| !sku.is_empty())
+    {
         let taken = db::select_one(
             "SELECT `id` FROM `products` WHERE `sku` = ? AND `id` <> ? LIMIT 1",
             &[Value::String(sku.to_string()), Value::from(id)],
@@ -93,7 +101,11 @@ pub async fn update_product(id: i64, body: &Value) -> ApiResult<()> {
         }
         db::execute(
             "UPDATE `products` SET `sku` = ?, `updated_at` = ? WHERE `id` = ?",
-            &[Value::String(sku.to_string()), Value::String(now()), Value::from(id)],
+            &[
+                Value::String(sku.to_string()),
+                Value::String(now()),
+                Value::from(id),
+            ],
         )
         .await?;
     }
@@ -181,7 +193,9 @@ pub async fn update_product(id: i64, body: &Value) -> ApiResult<()> {
 
     if let Some(inventories) = body["inventories"].as_object() {
         for (source, qty) in inventories {
-            let Some(source_id) = source.parse::<i64>().ok() else { continue };
+            let Some(source_id) = source.parse::<i64>().ok() else {
+                continue;
+            };
             let quantity = qty.as_i64().unwrap_or(0);
             let existing = db::select_one(
                 "SELECT `id` FROM `product_inventories` WHERE `product_id` = ? AND `inventory_source_id` = ? LIMIT 1",
@@ -311,7 +325,11 @@ pub async fn update_category(id: i64, locale: &str, body: &Value) -> ApiResult<(
     // a status/position-only update must not wipe the category name.
     let mut translation = Map::new();
     translation.insert("updated_at".into(), json!(now()));
-    if let Some(name) = body["name"].as_str().map(str::trim).filter(|name| !name.is_empty()) {
+    if let Some(name) = body["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
         translation.insert("name".into(), json!(name));
         translation.insert("slug".into(), json!(crate::support::slug::slugify(name)));
     }
@@ -506,7 +524,8 @@ pub async fn update_customer(id: i64, body: &Value) -> ApiResult<()> {
 }
 
 /// Upserts `{code: value}` pairs into `core_config` for the global scope.
-pub async fn save_configuration(values: &Map<String, Value>) -> ApiResult<()> {    for (code, value) in values {
+pub async fn save_configuration(values: &Map<String, Value>) -> ApiResult<()> {
+    for (code, value) in values {
         let value = match value {
             Value::String(value) => value.clone(),
             other => other.to_string(),

@@ -49,7 +49,10 @@ pub async fn card_in(
     locale: Option<&str>,
     currency: Option<&str>,
 ) -> Option<Value> {
-    let product = db::find_by_id("products", product_id).await.ok().flatten()?;
+    let product = db::find_by_id("products", product_id)
+        .await
+        .ok()
+        .flatten()?;
     let mut attributes = cart::attribute_map_in(product_id, locale).await.ok()?;
     // El sku puede faltar como atributo EAV (cargadores que solo escriben el
     // flat, issue #44): el flat es la fuente canónica del listing, así que se
@@ -74,8 +77,7 @@ pub async fn card_in(
     // Effective price = special_price (ventana activa) o price, rebajado
     // además por la regla de catálogo activa si la hay.
     let mut effective = cart::effective_price(&attributes);
-    let catalog_discounted =
-        catalog_rules::discounted_price(product_id, effective, 1, 1).await; // grupo guest
+    let catalog_discounted = catalog_rules::discounted_price(product_id, effective, 1, 1).await; // grupo guest
     let mut on_sale = false;
     if catalog_discounted > 0.0 && catalog_discounted < effective {
         effective = catalog_discounted;
@@ -102,7 +104,12 @@ pub async fn card_in(
     };
     let regular_amount = match (&currency_row, &base_code) {
         (Some(_), Some(base)) if !currency_code.is_empty() => {
-            core::convert_price(attributes["price"].as_f64().unwrap_or(0.0), base, &currency_code).await
+            core::convert_price(
+                attributes["price"].as_f64().unwrap_or(0.0),
+                base,
+                &currency_code,
+            )
+            .await
         }
         _ => attributes["price"].as_f64().unwrap_or(0.0),
     };
@@ -205,7 +212,10 @@ pub async fn detail_in(
     currency: Option<&str>,
 ) -> Option<Value> {
     let mut detail_value = card_in(product_id, locale, currency).await?;
-    let product = db::find_by_id("products", product_id).await.ok().flatten()?;
+    let product = db::find_by_id("products", product_id)
+        .await
+        .ok()
+        .flatten()?;
     let attributes = cart::attribute_map_in(product_id, locale).await.ok()?;
     let product_type = product["type"].as_str().unwrap_or("simple").to_string();
 
@@ -276,10 +286,8 @@ pub async fn detail_in(
             .unwrap_or_else(db::empty_row),
             None => db::empty_row(),
         };
-        let slots_parsed: Value = serde_json::from_str(
-            slots["slots"].as_str().unwrap_or("{}"),
-        )
-        .unwrap_or_else(|_| json!({}));
+        let slots_parsed: Value = serde_json::from_str(slots["slots"].as_str().unwrap_or("{}"))
+            .unwrap_or_else(|_| json!({}));
         let booking = booking_row.unwrap_or_else(db::empty_row);
         detail_value["booking"] = json!({
             "type": booking["type"],
@@ -345,7 +353,8 @@ pub async fn detail_in(
             .unwrap_or_default();
             let mut selection = json!({});
             for value in &variant_attributes {
-                selection[value["code"].as_str().unwrap_or_default()] = value["integer_value"].clone();
+                selection[value["code"].as_str().unwrap_or_default()] =
+                    value["integer_value"].clone();
             }
             let variant_price = cart::attribute_map(variant_id)
                 .await
@@ -395,7 +404,8 @@ pub async fn detail_in(
         )
         .await
         .unwrap_or_default();
-        detail_value["downloadable_links"] = Value::Array(links.iter().cloned().map(Value::Object).collect());
+        detail_value["downloadable_links"] =
+            Value::Array(links.iter().cloned().map(Value::Object).collect());
     }
 
     if product_type == "bundle" {
@@ -453,9 +463,7 @@ pub async fn associations_in(
         _ => "product_up_sells",
     };
     let rows = db::select(
-        &format!(
-            "SELECT `child_id` FROM `{table}` WHERE `parent_id` = ? LIMIT 12"
-        ),
+        &format!("SELECT `child_id` FROM `{table}` WHERE `parent_id` = ? LIMIT 12"),
         &[Value::from(product_id)],
     )
     .await
@@ -545,7 +553,10 @@ pub async fn set_attribute_in(product_id: i64, code: &str, value: &Value, locale
     if attribute_id == 0 {
         return;
     }
-    let attribute = db::find_by_id("attributes", attribute_id).await.ok().flatten();
+    let attribute = db::find_by_id("attributes", attribute_id)
+        .await
+        .ok()
+        .flatten();
     let attribute_type = attribute
         .as_ref()
         .and_then(|row| row["type"].as_str())
@@ -566,7 +577,9 @@ pub async fn set_attribute_in(product_id: i64, code: &str, value: &Value, locale
         None
     };
 
-    let mut row = db::to_map(json!({"product_id": product_id, "attribute_id": attribute_id, "updated_at": now()}));
+    let mut row = db::to_map(
+        json!({"product_id": product_id, "attribute_id": attribute_id, "updated_at": now()}),
+    );
     // Índice directo de Map panica si la clave no existe: usar insert.
     match attribute_type.as_str() {
         // Coerción de booleanos (issue #44): el editor y los clientes REST/MCP
@@ -644,21 +657,13 @@ pub async fn refresh_flat(product_id: i64) {
 
     // Una fila de product_flat por locale habilitado del canal; el contenido
     // traducido del locale con fallback al global (attribute_map_in).
-    let channel_id: i64 = db::scalar_i64(
-        "SELECT `id` FROM `channels` ORDER BY `id` LIMIT 1",
-        &[],
-    )
-    .await
-    .unwrap_or(1);
+    let channel_id: i64 = db::scalar_i64("SELECT `id` FROM `channels` ORDER BY `id` LIMIT 1", &[])
+        .await
+        .unwrap_or(1);
     let locale_codes: Vec<String> = match core::channel_locales(channel_id).await {
         Ok(locales) if !locales.is_empty() => locales
             .iter()
-            .map(|locale| {
-                locale["code"]
-                    .as_str()
-                    .unwrap_or("en")
-                    .to_string()
-            })
+            .map(|locale| locale["code"].as_str().unwrap_or("en").to_string())
             .collect(),
         _ => vec![core::default_locale_code().await],
     };
@@ -715,7 +720,9 @@ pub async fn refresh_flat(product_id: i64) {
 
         match existing {
             Some(row) => {
-                if let Err(error) = db::update("product_flat", row["id"].as_i64().unwrap_or(0), &flat).await {
+                if let Err(error) =
+                    db::update("product_flat", row["id"].as_i64().unwrap_or(0), &flat).await
+                {
                     eprintln!("refresh_flat update failed: {error}");
                 }
             }
@@ -763,7 +770,12 @@ pub async fn refresh_flat(product_id: i64) {
         });
         match existing {
             Some(row) => {
-                let _ = db::update("product_price_indices", row["id"].as_i64().unwrap_or(0), &index).await;
+                let _ = db::update(
+                    "product_price_indices",
+                    row["id"].as_i64().unwrap_or(0),
+                    &index,
+                )
+                .await;
             }
             None => {
                 let mut index = db::to_map(index);
@@ -784,10 +796,16 @@ pub async fn refresh_flat(product_id: i64) {
     .await
     .ok()
     .flatten();
-    let index = json!({"product_id": product_id, "channel_id": 1, "qty": quantity, "updated_at": now()});
+    let index =
+        json!({"product_id": product_id, "channel_id": 1, "qty": quantity, "updated_at": now()});
     match existing {
         Some(row) => {
-            let _ = db::update("product_inventory_indices", row["id"].as_i64().unwrap_or(0), &index).await;
+            let _ = db::update(
+                "product_inventory_indices",
+                row["id"].as_i64().unwrap_or(0),
+                &index,
+            )
+            .await;
         }
         None => {
             let mut index = db::to_map(index);

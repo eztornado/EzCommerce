@@ -26,12 +26,48 @@ impl AdminSeoController {
             alias: "ur",
             primary: "ur.id",
             columns: vec![
-                datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("ur.id"), options: None },
-                datagrid::Column { index: "entity_type", label: "Entity", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("ur.entity_type"), options: Some(json!([
-                    {"label": "Product", "value": "product"}, {"label": "Category", "value": "category"}, {"label": "CMS", "value": "cms"},
-                ])) },
-                datagrid::Column { index: "request_path", label: "Request Path", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("ur.request_path"), options: None },
-                datagrid::Column { index: "target_path", label: "Target Path", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("ur.target_path"), options: None },
+                datagrid::Column {
+                    index: "id",
+                    label: "ID",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("ur.id"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "entity_type",
+                    label: "Entity",
+                    kind: "string",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("ur.entity_type"),
+                    options: Some(json!([
+                        {"label": "Product", "value": "product"}, {"label": "Category", "value": "category"}, {"label": "CMS", "value": "cms"},
+                    ])),
+                },
+                datagrid::Column {
+                    index: "request_path",
+                    label: "Request Path",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("ur.request_path"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "target_path",
+                    label: "Target Path",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("ur.target_path"),
+                    options: None,
+                },
             ],
             joins: Vec::new(),
             where_clauses: Vec::new(),
@@ -53,7 +89,12 @@ impl AdminSeoController {
         let _ = admin;
         let mut errors = Vec::new();
         for field in ["request_path", "target_path"] {
-            if body[field].as_str().map(str::trim).unwrap_or_default().is_empty() {
+            if body[field]
+                .as_str()
+                .map(str::trim)
+                .unwrap_or_default()
+                .is_empty()
+            {
                 errors.push((field.to_string(), format!("The {field} field is required.")));
             }
         }
@@ -61,7 +102,10 @@ impl AdminSeoController {
             return validation_error(errors);
         }
         match db::insert("url_rewrites", &body).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The URL rewrite has been created successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The URL rewrite has been created successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -74,7 +118,10 @@ impl AdminSeoController {
     ) -> Response {
         let _ = admin;
         match db::update("url_rewrites", id, &body).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The URL rewrite has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The URL rewrite has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -83,7 +130,10 @@ impl AdminSeoController {
     pub async fn destroy_url_rewrite(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("url_rewrites", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The URL rewrite has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The URL rewrite has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -100,11 +150,56 @@ impl AdminSeoController {
             alias: "st",
             primary: "st.id",
             columns: vec![
-                datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("st.id"), options: None },
-                datagrid::Column { index: "term", label: "Search Term", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("st.term"), options: None },
-                datagrid::Column { index: "results", label: "Results", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("st.results"), options: None },
-                datagrid::Column { index: "uses", label: "Uses", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("st.uses"), options: None },
-                datagrid::Column { index: "display_in_suggested_terms", label: "Suggested", kind: "boolean", searchable: false, filterable: true, sortable: true, source: Some("st.display_in_suggested_terms"), options: None },
+                datagrid::Column {
+                    index: "id",
+                    label: "ID",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("st.id"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "term",
+                    label: "Search Term",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("st.term"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "results",
+                    label: "Results",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("st.results"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "uses",
+                    label: "Uses",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("st.uses"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "display_in_suggested_terms",
+                    label: "Suggested",
+                    kind: "boolean",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("st.display_in_suggested_terms"),
+                    options: None,
+                },
             ],
             joins: Vec::new(),
             where_clauses: Vec::new(),
@@ -129,7 +224,10 @@ impl AdminSeoController {
     ) -> Response {
         let _ = admin;
         match db::update("search_terms", id, &body).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The search term has been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The search term has been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -138,7 +236,10 @@ impl AdminSeoController {
     pub async fn destroy_search_term(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("search_terms", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The search term has been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The search term has been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -155,9 +256,36 @@ impl AdminSeoController {
             alias: "ss",
             primary: "ss.id",
             columns: vec![
-                datagrid::Column { index: "id", label: "ID", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("ss.id"), options: None },
-                datagrid::Column { index: "name", label: "Name", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("ss.name"), options: None },
-                datagrid::Column { index: "terms", label: "Terms", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("ss.terms"), options: None },
+                datagrid::Column {
+                    index: "id",
+                    label: "ID",
+                    kind: "integer",
+                    searchable: false,
+                    filterable: true,
+                    sortable: true,
+                    source: Some("ss.id"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "name",
+                    label: "Name",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("ss.name"),
+                    options: None,
+                },
+                datagrid::Column {
+                    index: "terms",
+                    label: "Terms",
+                    kind: "string",
+                    searchable: true,
+                    filterable: false,
+                    sortable: true,
+                    source: Some("ss.terms"),
+                    options: None,
+                },
             ],
             joins: Vec::new(),
             where_clauses: Vec::new(),
@@ -177,11 +305,22 @@ impl AdminSeoController {
     /// `POST /api/admin/seo/search-synonyms/store` - `{name, terms: "a,b,c"}`.
     pub async fn store_search_synonym(admin: auth::Admin, Json(body): Json<Value>) -> Response {
         let _ = admin;
-        let Some(name) = body["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = body["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return validation_error(vec![("name".into(), "The name field is required.".into())]);
         };
-        let Some(terms) = body["terms"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
-            return validation_error(vec![("terms".into(), "The terms field is required.".into())]);
+        let Some(terms) = body["terms"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return validation_error(vec![(
+                "terms".into(),
+                "The terms field is required.".into(),
+            )]);
         };
         match db::insert(
             "search_synonyms",
@@ -202,7 +341,10 @@ impl AdminSeoController {
     ) -> Response {
         let _ = admin;
         match db::update("search_synonyms", id, &body).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The search synonyms have been updated successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The search synonyms have been updated successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -211,7 +353,10 @@ impl AdminSeoController {
     pub async fn destroy_search_synonym(admin: auth::Admin, Path(id): Path<i64>) -> Response {
         let _ = admin;
         match db::delete("search_synonyms", id).await {
-            Ok(_) => resource(Value::Array(Vec::new()), "The search synonyms have been deleted successfully."),
+            Ok(_) => resource(
+                Value::Array(Vec::new()),
+                "The search synonyms have been deleted successfully.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -222,9 +367,10 @@ impl AdminSeoController {
         use larust_support::axum::response::IntoResponse;
 
         let base = larust_support::config_env::env_or("APP_URL", "http://localhost:34187");
-        let mut entries = vec![
-            format!("<url><loc>{}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>", base),
-        ];
+        let mut entries = vec![format!(
+            "<url><loc>{}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>",
+            base
+        )];
         // Categorías.
         if let Ok(categories) = db::select(
             "SELECT `c`.`id`, `ct`.`slug` FROM `categories` `c` \

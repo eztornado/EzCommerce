@@ -58,11 +58,7 @@ async fn call_tool(
         .unwrap_or_else(mcp::tools);
     let known = catalogue
         .as_array()
-        .map(|tools| {
-            tools
-                .iter()
-                .any(|tool| tool["name"].as_str() == Some(name))
-        })
+        .map(|tools| tools.iter().any(|tool| tool["name"].as_str() == Some(name)))
         .unwrap_or(false);
     if !known {
         return Err((-32602, format!("Unknown tool: {name}")));
@@ -129,9 +125,7 @@ async fn process_request(
 
     let result: Result<Value, (i64, String)> = match method {
         "initialize" => {
-            let protocol = params["protocolVersion"]
-                .as_str()
-                .unwrap_or("2025-06-18");
+            let protocol = params["protocolVersion"].as_str().unwrap_or("2025-06-18");
             let is_public = public.is_some();
             Ok(json!({
                 "protocolVersion": protocol,

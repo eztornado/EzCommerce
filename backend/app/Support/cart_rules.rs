@@ -28,7 +28,11 @@ fn round4(value: f64) -> f64 {
 
 /// Candidate rules for the cart: active, within date window, matching the
 /// channel and the customer group, ordered by `sort`.
-async fn candidate_rules(channel_id: i64, customer_group_id: i64, coupon_code: Option<&str>) -> ApiResult<Vec<RowMap>> {
+async fn candidate_rules(
+    channel_id: i64,
+    customer_group_id: i64,
+    coupon_code: Option<&str>,
+) -> ApiResult<Vec<RowMap>> {
     let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let mut sql = String::from(
         "SELECT `r`.* FROM `cart_rules` `r` \
@@ -52,7 +56,11 @@ async fn candidate_rules(channel_id: i64, customer_group_id: i64, coupon_code: O
 }
 
 /// Coupon checks: usage limit per coupon and per customer.
-async fn can_process_rule(rule: &RowMap, coupon_code: Option<&str>, customer_id: Option<i64>) -> ApiResult<bool> {
+async fn can_process_rule(
+    rule: &RowMap,
+    coupon_code: Option<&str>,
+    customer_id: Option<i64>,
+) -> ApiResult<bool> {
     // No coupon required -> always processable.
     if rule["coupon_type"].as_i64().unwrap_or(1) == 1 {
         return Ok(true);
@@ -100,7 +108,12 @@ async fn can_process_rule(rule: &RowMap, coupon_code: Option<&str>, customer_id:
 
 /// Resolves an attribute value for the validator: cart columns, cart item
 /// columns or product EAV attributes.
-async fn attribute_value(scope: &str, attribute: &str, cart: &RowMap, item: &RowMap) -> Option<Value> {
+async fn attribute_value(
+    scope: &str,
+    attribute: &str,
+    cart: &RowMap,
+    item: &RowMap,
+) -> Option<Value> {
     match scope {
         "cart" => cart.get(attribute).cloned(),
         "cart_item" => item
@@ -125,15 +138,18 @@ fn evaluate_condition(condition: &Value, actual: Option<&Value>) -> bool {
     let expected = &condition["value"];
     let operator = condition["operator"].as_str().unwrap_or("==");
 
-    let actual_num = actual.as_f64().or_else(|| actual.as_str().and_then(|s| s.parse().ok()));
-    let expected_num = expected.as_f64().or_else(|| expected.as_str().and_then(|s| s.parse().ok()));
+    let actual_num = actual
+        .as_f64()
+        .or_else(|| actual.as_str().and_then(|s| s.parse().ok()));
+    let expected_num = expected
+        .as_f64()
+        .or_else(|| expected.as_str().and_then(|s| s.parse().ok()));
 
     let contains = |haystack: &Value, needle: &Value| -> bool {
         match haystack {
-            Value::Array(list) => list.contains(needle)
-                || list
-                    .iter()
-                    .any(|entry| entry.as_str() == needle.as_str()),
+            Value::Array(list) => {
+                list.contains(needle) || list.iter().any(|entry| entry.as_str() == needle.as_str())
+            }
             Value::String(text) => needle
                 .as_str()
                 .map(|needle| text.contains(needle))
@@ -173,7 +189,10 @@ async fn validate_conditions(
 
     let mut results = Vec::new();
     for condition in conditions {
-        let attribute = condition["attribute"].as_str().unwrap_or_default().to_string();
+        let attribute = condition["attribute"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         let (scope, code) = match attribute.split_once("::") {
             Some((scope, code)) => (scope.to_string(), code.to_string()),
             None => ("cart".to_string(), attribute.clone()),
@@ -299,8 +318,7 @@ pub async fn apply_cart_rules(cart_id: i64) -> ApiResult<RowMap> {
                         "discount_percent": round4(percent),
                         "applied_cart_rule_ids": rule["id"].as_i64().unwrap_or(0).to_string(),
                         "updated_at": now(),
-                    })
-                    ,
+                    }),
                 )
                 .await?;
                 rule_applied = true;
@@ -366,7 +384,10 @@ pub async fn apply_cart_rules(cart_id: i64) -> ApiResult<RowMap> {
         .await?;
         let total_base: f64 = items
             .iter()
-            .map(|item| item["base_price"].as_f64().unwrap_or(0.0) * item["quantity"].as_i64().unwrap_or(0) as f64)
+            .map(|item| {
+                item["base_price"].as_f64().unwrap_or(0.0)
+                    * item["quantity"].as_i64().unwrap_or(0) as f64
+            })
             .sum();
         if total_base > 0.0 {
             for item in &items {
@@ -395,8 +416,7 @@ pub async fn apply_cart_rules(cart_id: i64) -> ApiResult<RowMap> {
     db::update(
         "cart",
         cart_id,
-        &json!({"applied_cart_rule_ids": applied_ids, "updated_at": now()})
-        ,
+        &json!({"applied_cart_rule_ids": applied_ids, "updated_at": now()}),
     )
     .await?;
 
@@ -439,8 +459,7 @@ pub async fn consume_coupon_usage(cart_id: i64) {
                     "times_used": 1,
                     "created_at": now(),
                     "updated_at": now(),
-                })
-                ,
+                }),
             )
             .await;
         }

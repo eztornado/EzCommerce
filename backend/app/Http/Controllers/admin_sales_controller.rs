@@ -403,7 +403,9 @@ fn brand_initials(name: &str) -> String {
 /// `1234.5` -> `1,234.50`.
 fn grouped_amount(amount: f64) -> String {
     let formatted = format!("{:.2}", amount.abs());
-    let (integer, decimals) = formatted.split_once('.').unwrap_or((formatted.as_str(), "00"));
+    let (integer, decimals) = formatted
+        .split_once('.')
+        .unwrap_or((formatted.as_str(), "00"));
     let mut reversed = String::new();
     for (index, ch) in integer.chars().rev().enumerate() {
         if index > 0 && index % 3 == 0 {
@@ -412,7 +414,10 @@ fn grouped_amount(amount: f64) -> String {
         reversed.push(ch);
     }
     let grouped: String = reversed.chars().rev().collect();
-    format!("{}{grouped}.{decimals}", if amount < 0.0 { "-" } else { "" })
+    format!(
+        "{}{grouped}.{decimals}",
+        if amount < 0.0 { "-" } else { "" }
+    )
 }
 
 /// Cantidad sin decimales innecesarios (`2`, `2.5`).
@@ -480,25 +485,45 @@ fn address_html(address: Option<&db::RowMap>) -> String {
         lines.push(format!("<strong>{}</strong>", escape_html(&name)));
     }
     for key in ["company_name", "address1", "address2"] {
-        if let Some(value) = address[key].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+        if let Some(value) = address[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
             lines.push(escape_html(value));
         }
     }
     let city_line = ["postcode", "city", "state"]
         .iter()
-        .filter_map(|key| address[*key].as_str().map(str::trim).filter(|v| !v.is_empty()))
+        .filter_map(|key| {
+            address[*key]
+                .as_str()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        })
         .collect::<Vec<_>>()
         .join(" ");
     if !city_line.is_empty() {
         lines.push(escape_html(&city_line));
     }
     for key in ["country", "phone", "email"] {
-        if let Some(value) = address[key].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+        if let Some(value) = address[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
             lines.push(escape_html(value));
         }
     }
-    if let Some(vat) = address["vat_id"].as_str().map(str::trim).filter(|v| !v.is_empty()) {
-        lines.push(format!("<span class=\"muted\">VAT</span> {}", escape_html(vat)));
+    if let Some(vat) = address["vat_id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        lines.push(format!(
+            "<span class=\"muted\">VAT</span> {}",
+            escape_html(vat)
+        ));
     }
     if lines.is_empty() {
         "<span class=\"muted\">Not provided</span>".to_string()
@@ -596,27 +621,97 @@ fn invoices_grid() -> datagrid::DataGrid {
         alias: "inv",
         primary: "inv.id",
         columns: vec![
-            datagrid::Column { index: "increment_id", label: "Invoice", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("inv.increment_id"), options: None },
-            datagrid::Column { index: "state", label: "State", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("inv.state"), options: Some(json!([
-                {"label": "Paid", "value": "paid"}, {"label": "Pending", "value": "pending"},
-                {"label": "Pending payment", "value": "pending_payment"},
-                {"label": "Refunded", "value": "refunded"},
-            ])) },
-            datagrid::Column { index: "payment_status", label: "Payment status", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("o.payment_status"), options: Some(json!([
-                {"label": "Pending", "value": "pending"}, {"label": "Authorized", "value": "authorized"},
-                {"label": "Paid", "value": "paid"}, {"label": "Partially refunded", "value": "partially_refunded"},
-                {"label": "Refunded", "value": "refunded"}, {"label": "Failed", "value": "failed"},
-                {"label": "Disputed", "value": "disputed"},
-            ])) },
-            datagrid::Column { index: "transaction_id", label: "Transaction ID", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("inv.transaction_id"), options: None },
-            datagrid::Column { index: "base_grand_total", label: "Total", kind: "decimal", searchable: false, filterable: true, sortable: true, source: Some("inv.base_grand_total"), options: None },
-            datagrid::Column { index: "customer_email", label: "Customer", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("o.customer_email"), options: None },
-            datagrid::Column { index: "order_id", label: "Order", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("o.increment_id"), options: None },
-            datagrid::Column { index: "created_at", label: "Date", kind: "date", searchable: false, filterable: true, sortable: true, source: Some("inv.created_at"), options: None },
+            datagrid::Column {
+                index: "increment_id",
+                label: "Invoice",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("inv.increment_id"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "state",
+                label: "State",
+                kind: "string",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("inv.state"),
+                options: Some(json!([
+                    {"label": "Paid", "value": "paid"}, {"label": "Pending", "value": "pending"},
+                    {"label": "Pending payment", "value": "pending_payment"},
+                    {"label": "Refunded", "value": "refunded"},
+                ])),
+            },
+            datagrid::Column {
+                index: "payment_status",
+                label: "Payment status",
+                kind: "string",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("o.payment_status"),
+                options: Some(json!([
+                    {"label": "Pending", "value": "pending"}, {"label": "Authorized", "value": "authorized"},
+                    {"label": "Paid", "value": "paid"}, {"label": "Partially refunded", "value": "partially_refunded"},
+                    {"label": "Refunded", "value": "refunded"}, {"label": "Failed", "value": "failed"},
+                    {"label": "Disputed", "value": "disputed"},
+                ])),
+            },
+            datagrid::Column {
+                index: "transaction_id",
+                label: "Transaction ID",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("inv.transaction_id"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "base_grand_total",
+                label: "Total",
+                kind: "decimal",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("inv.base_grand_total"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "customer_email",
+                label: "Customer",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("o.customer_email"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "order_id",
+                label: "Order",
+                kind: "string",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("o.increment_id"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "created_at",
+                label: "Date",
+                kind: "date",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("inv.created_at"),
+                options: None,
+            },
         ],
-        joins: vec![
-            "LEFT JOIN `orders` `o` ON `o`.`id` = `inv`.`order_id`".into(),
-        ],
+        joins: vec!["LEFT JOIN `orders` `o` ON `o`.`id` = `inv`.`order_id`".into()],
         where_clauses: Vec::new(),
         actions: json!([
             {"title": "Print", "method": "GET", "url": "/api/admin/sales/invoices/print/{id}"},
@@ -624,7 +719,10 @@ fn invoices_grid() -> datagrid::DataGrid {
         mass_actions: Value::Null,
         formatters: vec![
             ("state", status_label as fn(&db::RowMap) -> Value),
-            ("payment_status", payment_status_label as fn(&db::RowMap) -> Value),
+            (
+                "payment_status",
+                payment_status_label as fn(&db::RowMap) -> Value,
+            ),
             ("base_grand_total", money_label as fn(&db::RowMap) -> Value),
             ("created_at", date_label as fn(&db::RowMap) -> Value),
         ],
@@ -637,17 +735,78 @@ fn shipments_grid() -> datagrid::DataGrid {
         alias: "sh",
         primary: "sh.id",
         columns: vec![
-            datagrid::Column { index: "carrier_title", label: "Carrier", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("sh.carrier_title"), options: None },
-            datagrid::Column { index: "track_number", label: "Track number", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("sh.track_number"), options: None },
-            datagrid::Column { index: "inventory_source_name", label: "Source", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("sh.inventory_source_name"), options: None },
-            datagrid::Column { index: "customer_email", label: "Customer", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("o.customer_email"), options: None },
-            datagrid::Column { index: "order_id", label: "Order", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("o.increment_id"), options: None },
-            datagrid::Column { index: "total_qty", label: "Qty", kind: "integer", searchable: false, filterable: true, sortable: true, source: Some("sh.total_qty"), options: None },
-            datagrid::Column { index: "created_at", label: "Date", kind: "date", searchable: false, filterable: true, sortable: true, source: Some("sh.created_at"), options: None },
+            datagrid::Column {
+                index: "carrier_title",
+                label: "Carrier",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("sh.carrier_title"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "track_number",
+                label: "Track number",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("sh.track_number"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "inventory_source_name",
+                label: "Source",
+                kind: "string",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("sh.inventory_source_name"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "customer_email",
+                label: "Customer",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("o.customer_email"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "order_id",
+                label: "Order",
+                kind: "string",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("o.increment_id"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "total_qty",
+                label: "Qty",
+                kind: "integer",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("sh.total_qty"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "created_at",
+                label: "Date",
+                kind: "date",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("sh.created_at"),
+                options: None,
+            },
         ],
-        joins: vec![
-            "LEFT JOIN `orders` `o` ON `o`.`id` = `sh`.`order_id`".into(),
-        ],
+        joins: vec!["LEFT JOIN `orders` `o` ON `o`.`id` = `sh`.`order_id`".into()],
         where_clauses: Vec::new(),
         actions: Value::Null,
         mass_actions: Value::Null,
@@ -661,20 +820,81 @@ fn refunds_grid() -> datagrid::DataGrid {
         alias: "rf",
         primary: "rf.id",
         columns: vec![
-            datagrid::Column { index: "increment_id", label: "Refund", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("rf.increment_id"), options: None },
-            datagrid::Column { index: "state", label: "State", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("rf.state"), options: Some(json!([
-                {"label": "Pending", "value": "pending"}, {"label": "Refunded", "value": "refunded"},
-                {"label": "Failed", "value": "failed"},
-            ])) },
-            datagrid::Column { index: "transaction_id", label: "Transaction ID", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("rf.transaction_id"), options: None },
-            datagrid::Column { index: "base_grand_total", label: "Total", kind: "decimal", searchable: false, filterable: true, sortable: true, source: Some("rf.base_grand_total"), options: None },
-            datagrid::Column { index: "customer_email", label: "Customer", kind: "string", searchable: true, filterable: false, sortable: true, source: Some("o.customer_email"), options: None },
-            datagrid::Column { index: "order_id", label: "Order", kind: "string", searchable: false, filterable: true, sortable: true, source: Some("o.increment_id"), options: None },
-            datagrid::Column { index: "created_at", label: "Date", kind: "date", searchable: false, filterable: true, sortable: true, source: Some("rf.created_at"), options: None },
+            datagrid::Column {
+                index: "increment_id",
+                label: "Refund",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("rf.increment_id"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "state",
+                label: "State",
+                kind: "string",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("rf.state"),
+                options: Some(json!([
+                    {"label": "Pending", "value": "pending"}, {"label": "Refunded", "value": "refunded"},
+                    {"label": "Failed", "value": "failed"},
+                ])),
+            },
+            datagrid::Column {
+                index: "transaction_id",
+                label: "Transaction ID",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("rf.transaction_id"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "base_grand_total",
+                label: "Total",
+                kind: "decimal",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("rf.base_grand_total"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "customer_email",
+                label: "Customer",
+                kind: "string",
+                searchable: true,
+                filterable: false,
+                sortable: true,
+                source: Some("o.customer_email"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "order_id",
+                label: "Order",
+                kind: "string",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("o.increment_id"),
+                options: None,
+            },
+            datagrid::Column {
+                index: "created_at",
+                label: "Date",
+                kind: "date",
+                searchable: false,
+                filterable: true,
+                sortable: true,
+                source: Some("rf.created_at"),
+                options: None,
+            },
         ],
-        joins: vec![
-            "LEFT JOIN `orders` `o` ON `o`.`id` = `rf`.`order_id`".into(),
-        ],
+        joins: vec!["LEFT JOIN `orders` `o` ON `o`.`id` = `rf`.`order_id`".into()],
         where_clauses: Vec::new(),
         actions: Value::Null,
         mass_actions: Value::Null,
@@ -1301,7 +1521,10 @@ impl AdminSalesController {
     }
 
     /// `GET /api/admin/sales/orders/search?q=` - increment/customer search.
-    pub async fn order_search(admin: auth::Admin, Query(query): Query<HashMap<String, String>>) -> Response {
+    pub async fn order_search(
+        admin: auth::Admin,
+        Query(query): Query<HashMap<String, String>>,
+    ) -> Response {
         let _ = admin;
         let term = query.get("query").map(String::as_str).unwrap_or_default();
         let rows = db::select(

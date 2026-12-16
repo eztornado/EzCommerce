@@ -63,7 +63,10 @@ async fn active_cart(
 
 impl CheckoutController {
     /// `GET /api/checkout/onepage/summary` - the cart (`CartResource`).
-    pub async fn summary(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
+    pub async fn summary(
+        Query(query): Query<HashMap<String, String>>,
+        headers: HeaderMap,
+    ) -> Response {
         let cart = match active_cart(&headers, &query).await {
             Ok(cart) => cart,
             Err(response) => return response,
@@ -71,8 +74,12 @@ impl CheckoutController {
         if cart.is_empty() {
             return resource(Value::Null, Value::Null);
         }
-        let currency = core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
-        resource(cart::cart_resource_in(&cart, currency.as_deref()).await, Value::Null)
+        let currency =
+            core::shop_currency_code(&headers, query.get("currency").map(String::as_str)).await;
+        resource(
+            cart::cart_resource_in(&cart, currency.as_deref()).await,
+            Value::Null,
+        )
     }
 
     /// `POST /api/checkout/onepage/addresses` - saves billing (+shipping).
@@ -91,18 +98,36 @@ impl CheckoutController {
         let cart_id = cart["id"].as_i64().unwrap_or(0);
 
         let mut errors = Vec::new();
-        for field in ["first_name", "last_name", "address", "country", "city", "postcode"] {
+        for field in [
+            "first_name",
+            "last_name",
+            "address",
+            "country",
+            "city",
+            "postcode",
+        ] {
             if body["billing"][field]
                 .as_str()
                 .map(str::trim)
                 .unwrap_or_default()
                 .is_empty()
             {
-                errors.push((format!("billing.{field}"), format!("The {field} field is required.")));
+                errors.push((
+                    format!("billing.{field}"),
+                    format!("The {field} field is required."),
+                ));
             }
         }
-        if body["billing"]["email"].as_str().map(str::trim).unwrap_or_default().is_empty() {
-            errors.push(("billing.email".into(), "The email field is required.".into()));
+        if body["billing"]["email"]
+            .as_str()
+            .map(str::trim)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            errors.push((
+                "billing.email".into(),
+                "The email field is required.".into(),
+            ));
         }
         if !errors.is_empty() {
             return validation_error(errors);
@@ -121,7 +146,10 @@ impl CheckoutController {
         )
         .await;
 
-        for (kind, payload) in [("cart_billing", &body["billing"]), ("cart_shipping", &shipping)] {
+        for (kind, payload) in [
+            ("cart_billing", &body["billing"]),
+            ("cart_shipping", &shipping),
+        ] {
             let address = payload.as_object().cloned().unwrap_or_default();
             if address.is_empty() {
                 continue;
@@ -132,7 +160,10 @@ impl CheckoutController {
             if let Some(customer_id) = cart["customer_id"].as_i64() {
                 row.insert("customer_id".into(), json!(customer_id));
             }
-            row.insert("address1".into(), json!(address.get("address").cloned().unwrap_or(Value::Null)));
+            row.insert(
+                "address1".into(),
+                json!(address.get("address").cloned().unwrap_or(Value::Null)),
+            );
             row.insert("created_at".into(), json!(db::now_db()));
             row.insert("updated_at".into(), json!(db::now_db()));
             if let Err(error) = db::insert("addresses", &row).await {
@@ -207,7 +238,10 @@ impl CheckoutController {
 
     /// `GET /api/checkout/onepage/shipping-methods` - available rates for the
     /// saved billing address (extension used by the Flutter checkout).
-    pub async fn shipping_methods(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
+    pub async fn shipping_methods(
+        Query(query): Query<HashMap<String, String>>,
+        headers: HeaderMap,
+    ) -> Response {
         let cart = match active_cart(&headers, &query).await {
             Ok(cart) => cart,
             Err(response) => return response,
@@ -234,7 +268,10 @@ impl CheckoutController {
     }
 
     /// `GET /api/checkout/onepage/payment-methods` - supported methods.
-    pub async fn payment_methods(Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
+    pub async fn payment_methods(
+        Query(query): Query<HashMap<String, String>>,
+        headers: HeaderMap,
+    ) -> Response {
         let channel = match core::current_channel(&headers).await {
             Ok(channel) => channel,
             Err(error) => return error.into(),
@@ -268,7 +305,10 @@ impl CheckoutController {
             )]);
         };
         match cart::save_payment_method(cart["id"].as_i64().unwrap_or(0), &method).await {
-            Ok(()) => resource(Value::Array(Vec::new()), "The payment method has been saved."),
+            Ok(()) => resource(
+                Value::Array(Vec::new()),
+                "The payment method has been saved.",
+            ),
             Err(error) => error.into(),
         }
     }
@@ -356,8 +396,8 @@ impl CheckoutController {
         // Guests may read their own order for the success screen only if they
         // still hold the cart context; keep it simple: customers restricted
         // to their own orders.
-        if let Some(claims) = auth::bearer_token(&headers)
-            .and_then(|token| auth::decode_token(&token, false).ok())
+        if let Some(claims) =
+            auth::bearer_token(&headers).and_then(|token| auth::decode_token(&token, false).ok())
         {
             if claims.prv == "customer" {
                 let customer_id = claims.sub.parse::<i64>().unwrap_or(0);

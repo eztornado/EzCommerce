@@ -67,7 +67,8 @@ pub fn issue_token(principal: &str, user_id: i64) -> ApiResult<(String, String)>
         &Header::default(),
         &claims,
         &EncodingKey::from_secret(secret.as_bytes()),
-    ).map_err(|error| super::response::ApiError::internal(error.to_string()))?;
+    )
+    .map_err(|error| super::response::ApiError::internal(error.to_string()))?;
     let expires_at = chrono::DateTime::from_timestamp(exp, 0)
         .unwrap_or_else(Utc::now)
         .format("%Y-%m-%d %H:%M:%S")
@@ -84,7 +85,10 @@ pub fn decode_token(token: &str, allow_expired: bool) -> Result<Claims, TokenErr
     let (secret, _ttl, refresh_ttl, _blacklist) = configuration();
     let mut validation = Validation::default();
     validation.validate_exp = !allow_expired;
-    validation.set_issuer(&[larust_support::config_env::env_or("APP_URL", "http://localhost")]);
+    validation.set_issuer(&[larust_support::config_env::env_or(
+        "APP_URL",
+        "http://localhost",
+    )]);
 
     let data = decode::<Claims>(
         token,
@@ -215,7 +219,10 @@ where
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         let claims = claims_from_parts(parts, "customer")?;
-        let user_id = claims.sub.parse::<i64>().map_err(|_| Unauthenticated::default())?;
+        let user_id = claims
+            .sub
+            .parse::<i64>()
+            .map_err(|_| Unauthenticated::default())?;
         let row = db::find_by_id("customers", user_id)
             .await
             .map_err(|_| Unauthenticated::default())?
@@ -275,7 +282,10 @@ where
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         let claims = claims_from_parts(parts, "admin")?;
-        let user_id = claims.sub.parse::<i64>().map_err(|_| Unauthenticated::admin())?;
+        let user_id = claims
+            .sub
+            .parse::<i64>()
+            .map_err(|_| Unauthenticated::admin())?;
         let row = db::find_by_id("admins", user_id)
             .await
             .map_err(|_| Unauthenticated::admin())?
@@ -347,10 +357,7 @@ where
                         .get("image")
                         .and_then(Value::as_str)
                         .map(str::to_string),
-                    role_id: admin
-                        .get("role_id")
-                        .and_then(Value::as_i64)
-                        .unwrap_or(1),
+                    role_id: admin.get("role_id").and_then(Value::as_i64).unwrap_or(1),
                 }))
             }
             _ => {
