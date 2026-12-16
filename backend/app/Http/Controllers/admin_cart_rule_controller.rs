@@ -21,7 +21,7 @@ fn now() -> String {
 
 /// Inserts the channel/customer-group pivots of a rule (default channel 1,
 /// groups guest+general+wholesale si no se especifican).
-async fn save_pivots(rule_id: i64, body: &Value) {
+pub(crate) async fn save_pivots(rule_id: i64, body: &Value) {
     let _ = db::execute(
         "DELETE FROM `cart_rule_channels` WHERE `cart_rule_id` = ?",
         &[Value::from(rule_id)],
@@ -69,7 +69,7 @@ async fn save_pivots(rule_id: i64, body: &Value) {
 
 /// Creates the primary coupon when `coupon_type = 2` (auto-generated codes
 /// when `coupon_code` is omitted or `use_auto_generation` is set).
-async fn save_primary_coupon(rule_id: i64, body: &Value) {
+pub(crate) async fn save_primary_coupon(rule_id: i64, body: &Value) {
     if body["coupon_type"].as_i64().unwrap_or(1) != 2 {
         return;
     }
