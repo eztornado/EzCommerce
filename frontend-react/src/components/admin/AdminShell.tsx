@@ -152,6 +152,7 @@ const MENU: MenuItem[] = [
       { label: 'Tax Categories', to: '/admin/settings/taxes/categories' },
       { label: 'Tax Rates', to: '/admin/settings/taxes/rates' },
       { label: 'Inventory Sources', to: '/admin/settings/inventory-sources' },
+      { label: 'AI', to: '/admin/settings/ai' },
     ],
   },
   { label: 'Configuration', to: '/admin/configuration', icon: <IconShield size={17} /> },

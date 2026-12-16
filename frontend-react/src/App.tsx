@@ -129,7 +129,10 @@ const TaxRatesPage = lazy(() =>
 );
 const InventorySourcesPage = lazy(() =>
   import('./pages/admin/SettingsPages').then((module) => ({ default: module.InventorySourcesPage })),
-);
+)
+const AiSettingsPage = lazy(() =>
+  import('./pages/admin/AiSettingsPage').then((module) => ({ default: module.AiSettingsPage })),
+)
 
 export default function App() {
   const loadContext = useShop((state) => state.loadContext);
@@ -276,6 +279,7 @@ export default function App() {
           <Route path="settings/taxes/categories" element={<TaxCategoriesPage />} />
           <Route path="settings/taxes/rates" element={<TaxRatesPage />} />
           <Route path="settings/inventory-sources" element={<InventorySourcesPage />} />
+          <Route path="settings/ai" element={<AiSettingsPage />} />
           <Route path="settings/data-transfer" element={<DataTransferPage />} />
           <Route path="settings/appearance" element={<AppearancePage />} />
           <Route path="configuration" element={<ConfigurationPage />} />

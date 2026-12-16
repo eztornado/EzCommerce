@@ -856,38 +856,222 @@ impl AdminSettingController {
                 Value::String(value) => value.clone(),
                 other => other.to_string(),
             };
-            let existing = db::select_one(
-                "SELECT `id` FROM `core_config` WHERE `code` = ? AND `channel_code` IS NULL AND `locale_code` IS NULL LIMIT 1",
-                &[Value::String(code.clone())],
-            )
-            .await
-            .ok()
-            .flatten();
-            match existing {
-                Some(row) => {
-                    let _ = db::update(
-                        "core_config",
-                        row["id"].as_i64().unwrap_or(0),
-                        &json!({"value": value, "updated_at": now()}),
-                    )
-                    .await;
-                }
-                None => {
-                    let _ = db::insert(
-                        "core_config",
-                        &json!({
-                            "code": code,
-                            "value": value,
-                            "created_at": now(),
-                            "updated_at": now(),
-                        })
-                        ,
-                    )
-                    .await;
-                }
-            }
+            upsert_core_config(code.clone(), value).await;
         }
         resource(Value::Array(Vec::new()), "The configuration has been saved.")
+    }
+
+    // ------------------------------------------------------------------
+    // IA: conexión LLM (#79, épica #78) — settings, test de conexión y
+    // visibilidad del agente para el chat flotante (#81).
+    // ------------------------------------------------------------------
+
+    /// `GET /api/admin/settings/ai` - conexión LLM guardada (API key enmascarada).
+    pub async fn ai_settings(admin: auth::Admin) -> Response {
+        let _ = admin;
+        resource(json!(ai_settings_payload().await), Value::Null)
+    }
+
+    /// `POST /api/admin/settings/ai` - guarda la conexión LLM
+    /// `{api_format, base_url, model, plan?, enabled, api_key?}`.
+    /// Un `api_key` vacío conserva la clave ya guardada (write-only).
+    /// Cambiar formato/base URL/modelo/clave invalida el último test.
+    pub async fn save_ai_settings(admin: auth::Admin, Json(body): Json<Value>) -> Response {
+        let _ = admin;
+        let api_format = body["api_format"].as_str().unwrap_or_default().trim().to_string();
+        let base_url = body["base_url"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+        let model = body["model"].as_str().unwrap_or_default().trim().to_string();
+        let plan = body["plan"].as_str().unwrap_or_default().trim().to_string();
+        let enabled = body["enabled"].as_bool().unwrap_or(false);
+
+        let mut errors: Vec<(String, String)> = Vec::new();
+        if api_format != "openai" && api_format != "anthropic" {
+            errors.push((
+                "api_format".into(),
+                "The API format must be openai or anthropic.".into(),
+            ));
+        }
+        if base_url.is_empty() {
+            errors.push(("base_url".into(), "The base url field is required.".into()));
+        } else if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+            errors.push((
+                "base_url".into(),
+                "The base url must start with http:// or https://.".into(),
+            ));
+        }
+        if model.is_empty() {
+            errors.push(("model".into(), "The model field is required.".into()));
+        }
+        if !errors.is_empty() {
+            return validation_error(errors);
+        }
+
+        let previous = ai_values().await;
+        let api_key = body["api_key"]
+            .as_str()
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .map(str::to_string);
+
+        upsert_core_config("ai.llm.api_format".into(), api_format.clone()).await;
+        upsert_core_config("ai.llm.base_url".into(), base_url.clone()).await;
+        upsert_core_config("ai.llm.model".into(), model.clone()).await;
+        upsert_core_config("ai.llm.plan".into(), plan).await;
+        upsert_core_config("ai.llm.enabled".into(), if enabled { "1" } else { "0" }.into()).await;
+        if let Some(key) = api_key.clone() {
+            upsert_core_config("ai.llm.api_key".into(), key).await;
+        }
+
+        // La conexión cambió (formato, base URL, modelo o clave): el último
+        // test ya no describe la conexión guardada y deja de contar.
+        let connection_changed = previous.get("api_format").and_then(Value::as_str) != Some(api_format.as_str())
+            || previous.get("base_url").and_then(Value::as_str) != Some(base_url.as_str())
+            || previous.get("model").and_then(Value::as_str) != Some(model.as_str())
+            || api_key.is_some();
+        if connection_changed {
+            clear_ai_last_test().await;
+        }
+        resource(
+            json!(ai_settings_payload().await),
+            "The AI connection has been saved.",
+        )
+    }
+
+    /// `POST /api/admin/settings/ai/test` - envía un prompt básico al LLM
+    /// guardado y registra el resultado (el gate del agente lo consulta).
+    /// Siempre responde 200 con `{ok, reply|error}`; el error es accionable
+    /// (indica si falla la clave, la base URL o el modelo cuando es distinguible).
+    pub async fn test_ai_connection(admin: auth::Admin) -> Response {
+        let _ = admin;
+        let values = ai_values().await;
+        let field = |name: &str| {
+            values
+                .get(name)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        };
+        let (Some(api_format), Some(base_url), Some(api_key), Some(model)) =
+            (field("api_format"), field("base_url"), field("api_key"), field("model"))
+        else {
+            return resource(
+                json!({"ok": false, "error": "Save the AI connection first: API format, base URL, API key and model are required."}),
+                Value::Null,
+            );
+        };
+
+        let base = base_url.trim_end_matches('/');
+        let started = std::time::Instant::now();
+        let client = reqwest::Client::new();
+        let request = match api_format.as_str() {
+            "anthropic" => client
+                .post(format!("{base}/v1/messages"))
+                .header("x-api-key", api_key.as_str())
+                .header("anthropic-version", "2023-06-01")
+                .json(&json!({
+                    "model": model,
+                    "max_tokens": 64,
+                    "messages": [{"role": "user", "content": AI_TEST_PROMPT}],
+                })),
+            _ => client
+                .post(format!("{base}/chat/completions"))
+                .bearer_auth(api_key.as_str())
+                .json(&json!({
+                    "model": model,
+                    "temperature": 0,
+                    "max_tokens": 64,
+                    "messages": [{"role": "user", "content": AI_TEST_PROMPT}],
+                })),
+        };
+
+        let response = match request.timeout(std::time::Duration::from_secs(30)).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                clear_ai_last_test().await;
+                let hint = if error.is_timeout() {
+                    "The provider did not answer within 30 seconds.".to_string()
+                } else if error.is_connect() {
+                    format!("Could not connect to {base}. Check the base URL, DNS and network.")
+                } else {
+                    format!("Connection failed: {error}")
+                };
+                return resource(json!({"ok": false, "error": hint}), Value::Null);
+            }
+        };
+
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        if !status.is_success() {
+            clear_ai_last_test().await;
+            let code = status.as_u16();
+            let provider = provider_error_message(&body).unwrap_or_else(|| truncate(&body, 200));
+            let hint = match code {
+                401 | 403 => format!("The API key was rejected (HTTP {code}). Check the API key. Provider: {provider}"),
+                404 => format!("Endpoint not found (HTTP 404). Check the base URL and the API format. Provider: {provider}"),
+                429 => format!("Rate limited (HTTP 429): {provider}"),
+                _ if code == 400 && provider.to_lowercase().contains("model") => {
+                    format!("The model '{model}' was not accepted by the provider: {provider}")
+                }
+                _ => format!("HTTP {code}: {provider}"),
+            };
+            return resource(json!({"ok": false, "error": hint}), Value::Null);
+        }
+
+        let parsed: Value = larust_support::serde_json::from_str(&body).unwrap_or(Value::Null);
+        let Some(reply) = extract_reply(&parsed, api_format.as_str()).filter(|reply| !reply.is_empty()) else {
+            clear_ai_last_test().await;
+            return resource(
+                json!({"ok": false, "error": format!("Unexpected response shape from the provider: {}", truncate(&body, 200))}),
+                Value::Null,
+            );
+        };
+
+        upsert_core_config("ai.llm.last_test_ok".into(), "1".into()).await;
+        upsert_core_config("ai.llm.last_test_at".into(), now()).await;
+        resource(
+            json!({
+                "ok": true,
+                "reply": reply,
+                "model": model,
+                "latency_ms": started.elapsed().as_millis() as u64,
+            }),
+            "Connection test passed.",
+        )
+    }
+
+    /// `GET /api/admin/settings/ai/status` - gate del chat del agente (#81):
+    /// `visible` solo con conexión completa + último test correcto + activada.
+    pub async fn ai_status(admin: auth::Admin) -> Response {
+        let _ = admin;
+        let values = ai_values().await;
+        let present = |name: &str| {
+            values
+                .get(name)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .is_some()
+        };
+        let has_config = ["api_format", "base_url", "api_key", "model"]
+            .iter()
+            .all(|name| present(name));
+        let enabled = values.get("enabled").and_then(Value::as_str) == Some("1");
+        let tested_ok = values.get("last_test_ok").and_then(Value::as_str) == Some("1");
+        resource(
+            json!({
+                "visible": has_config && enabled && tested_ok,
+                "enabled": enabled,
+                "has_config": has_config,
+                "tested_ok": tested_ok,
+            }),
+            Value::Null,
+        )
     }
 
     /// `GET /api/admin/appearance/sections` - home sections of the channel.
@@ -1116,5 +1300,144 @@ async fn replace_tax_rate_pivots(category_id: i64, body: &Value) {
             )
             .await;
         }
+    }
+}
+
+// ----------------------------------------------------------------------
+// IA: helpers de conexión LLM (#79). La configuración vive en `core_config`
+// con códigos `ai.llm.*` (global: sin canal ni locale).
+// ----------------------------------------------------------------------
+
+/// Prompt del test de conexión: respuesta corta y determinista.
+const AI_TEST_PROMPT: &str = "Reply with exactly: OK";
+
+/// Upsert global de un valor de `core_config` (por código, sin canal/locale).
+async fn upsert_core_config(code: String, value: String) {
+    let existing = db::select_one(
+        "SELECT `id` FROM `core_config` WHERE `code` = ? AND `channel_code` IS NULL AND `locale_code` IS NULL LIMIT 1",
+        &[Value::String(code.clone())],
+    )
+    .await
+    .ok()
+    .flatten();
+    match existing {
+        Some(row) => {
+            let _ = db::update(
+                "core_config",
+                row["id"].as_i64().unwrap_or(0),
+                &json!({"value": value, "updated_at": now()}),
+            )
+            .await;
+        }
+        None => {
+            let _ = db::insert(
+                "core_config",
+                &json!({
+                    "code": code,
+                    "value": value,
+                    "created_at": now(),
+                    "updated_at": now(),
+                }),
+            )
+            .await;
+        }
+    }
+}
+
+/// Mapa `{sufijo: valor}` de los códigos `ai.llm.*` guardados
+/// (p. ej. `base_url` para `ai.llm.base_url`).
+async fn ai_values() -> Map<String, Value> {
+    let rows = db::select(
+        "SELECT `code`, `value` FROM `core_config` \
+         WHERE `code` LIKE 'ai.llm.%' AND `channel_code` IS NULL AND `locale_code` IS NULL",
+        &[],
+    )
+    .await
+    .unwrap_or_default();
+    let mut map = Map::new();
+    for row in rows {
+        if let (Some(code), Some(value)) = (row["code"].as_str(), row["value"].as_str()) {
+            map.insert(
+                code.trim_start_matches("ai.llm.").to_string(),
+                Value::String(value.to_string()),
+            );
+        }
+    }
+    map
+}
+
+/// Payload del GET: nunca devuelve la API key en claro (solo máscara).
+async fn ai_settings_payload() -> Value {
+    let values = ai_values().await;
+    let field = |name: &str| {
+        values
+            .get(name)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let key = field("api_key");
+    let masked = match key.chars().count() {
+        0 => String::new(),
+        n if n <= 8 => "••••".to_string(),
+        _ => {
+            let chars: Vec<char> = key.chars().collect();
+            format!("{}…{}", chars[..3].iter().collect::<String>(), chars[chars.len() - 3..].iter().collect::<String>())
+        }
+    };
+    json!({
+        "api_format": field("api_format"),
+        "base_url": field("base_url"),
+        "model": field("model"),
+        "plan": field("plan"),
+        "enabled": field("enabled") == "1",
+        "has_api_key": !key.is_empty(),
+        "api_key_masked": masked,
+        "tested": values.contains_key("last_test_at"),
+        "last_test_ok": field("last_test_ok") == "1",
+        "last_test_at": field("last_test_at"),
+    })
+}
+
+/// Invalida el registro del último test (conexión cambiada o test fallido).
+async fn clear_ai_last_test() {
+    let _ = db::execute(
+        "DELETE FROM `core_config` WHERE `code` IN ('ai.llm.last_test_ok', 'ai.llm.last_test_at') \
+         AND `channel_code` IS NULL AND `locale_code` IS NULL",
+        &[],
+    )
+    .await;
+}
+
+/// Mensaje de error del proveedor si el body lo trae en un formato conocido
+/// (OpenAI y Anthropic usan `error.message`; algunos devuelven `message`).
+fn provider_error_message(body: &str) -> Option<String> {
+    let data: Value = larust_support::serde_json::from_str(body).ok()?;
+    let message = data["error"]["message"]
+        .as_str()
+        .or_else(|| data["message"].as_str())
+        .unwrap_or_default();
+    (!message.is_empty()).then(|| truncate(message, 200))
+}
+
+/// Texto del primer bloque de respuesta según el formato de la API.
+fn extract_reply(data: &Value, api_format: &str) -> Option<String> {
+    match api_format {
+        "anthropic" => data["content"]
+            .as_array()
+            .and_then(|parts| parts.iter().find_map(|part| part["text"].as_str()))
+            .map(str::to_string),
+        _ => data["choices"][0]["message"]["content"]
+            .as_str()
+            .map(str::to_string),
+    }
+}
+
+/// Recorta un texto por caracteres (no bytes) para no partir UTF-8.
+fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_string()
+    } else {
+        format!("{}…", text.chars().take(max).collect::<String>())
     }
 }
