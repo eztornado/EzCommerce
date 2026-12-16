@@ -187,6 +187,61 @@ fn truncate_value(mut value: Value) -> Value {
     value
 }
 
+/// URL apta para lectura web pública (hallazgo HIGH de la review del PR #84):
+/// la URL la decide el LLM, que puede ser inducido por contenido remoto, así
+/// que aquí SÍ se bloquea todo lo interno — loopback, RFC1918, link-local
+/// (v4/v6), CGNAT, ULA, IPv4 mapeada, wildcard/hosts internos y metadata de
+/// cloud. Sin redirects: un 3xx se devuelve al LLM con el destino para que
+/// pida la URL explícita, que pasará de nuevo por esta validación.
+fn read_url_blocked_host(host: &str) -> bool {
+    let host = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() {
+        return true;
+    }
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "metadata.google.internal"
+        || host.ends_with(".internal")
+        || host.ends_with(".local")
+        || host.ends_with(".lan")
+    {
+        return true;
+    }
+    let blocked_v4 = |ip: std::net::Ipv4Addr| {
+        let octets = ip.octets();
+        ip.is_loopback()
+            || ip.is_private()
+            || ip.is_link_local()
+            || ip.is_unspecified()
+            || ip.is_broadcast()
+            || ip.is_multicast()
+            || octets[0] == 0
+            || (octets[0] == 100 && (octets[1] & 0xc0) == 64)
+    };
+    let blocked_v6 = |ip: std::net::Ipv6Addr| match ip.to_ipv4_mapped() {
+        Some(v4) => blocked_v4(v4),
+        None => {
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip.is_multicast()
+                || ip.segments()[0] & 0xfff0 == 0xfe80      // link-local
+                || ip.segments()[0] & 0xfe00 == 0xfc00      // ULA fc00::/7
+                || (ip.segments()[0] == 0xfd00 && ip.segments()[1] == 0x0ec2) // AWS metadata
+                || ip.segments()[0] == 0x100 // 100::/64 discard-only
+        }
+    };
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => blocked_v4(v4),
+        Ok(std::net::IpAddr::V6(v6)) => blocked_v6(v6),
+        _ => false,
+    }
+}
+
 async fn read_url(args: &Value) -> Value {
     let Some(url) = args["url"]
         .as_str()
@@ -198,8 +253,17 @@ async fn read_url(args: &Value) -> Value {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return json!({"ok": false, "error": "The url must start with http:// or https://."});
     }
+    let parsed = match reqwest::Url::parse(url) {
+        Ok(parsed) => parsed,
+        Err(_) => return json!({"ok": false, "error": "The url is not a valid absolute URL."}),
+    };
+    let host = parsed.host_str().unwrap_or_default().to_string();
+    if read_url_blocked_host(&host) {
+        return json!({"ok": false, "error": "The url points to a private, loopback or metadata address and cannot be read. Only public web URLs are allowed."});
+    }
     let client = match reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
         .user_agent("Mozilla/5.0 (compatible; EzCommerceAgent/1.0)")
         .build()
     {
@@ -207,7 +271,7 @@ async fn read_url(args: &Value) -> Value {
         Err(_) => return json!({"ok": false, "error": "Could not build the HTTP client."}),
     };
     let response = match client
-        .get(url)
+        .get(parsed)
         .timeout(std::time::Duration::from_secs(20))
         .send()
         .await
@@ -218,6 +282,20 @@ async fn read_url(args: &Value) -> Value {
         }
     };
     let status = response.status().as_u16();
+    if (300..400).contains(&status) {
+        // Sin seguir redirects (podrían apuntar a hosts internos): devolvemos
+        // el destino al LLM para que lo pida explícitamente y se revalide.
+        let location = response
+            .headers()
+            .get("location")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        return json!({
+            "ok": false,
+            "error": format!("The URL answered with a redirect (HTTP {status}) to: {location}. Request that URL explicitly with read_url to follow it."),
+        });
+    }
     let body = response.text().await.unwrap_or_default();
     let text = html_to_text(&body);
     let text: String = text.chars().take(READ_URL_LIMIT).collect();
@@ -620,8 +698,11 @@ pub async fn run(
     let mut turns = history;
     let mut trace: Vec<TraceRow> = Vec::new();
 
-    for round in 0..=MAX_TOOL_ROUNDS {
-        let reply = llm_chat(config, &turns, &catalogue, round < MAX_TOOL_ROUNDS).await?;
+    // Estructura de la review (PR #84): rondas con herramientas y, agotadas,
+    // una llamada final SIN ellas; si el modelo devuelve tool_calls en esa
+    // llamada, NO se ejecutan (evita escrituras fuera de política).
+    for _round in 0..MAX_TOOL_ROUNDS {
+        let reply = llm_chat(config, &turns, &catalogue, true).await?;
         if reply.tool_calls.is_empty() {
             return Ok(RunOutput {
                 text: reply.text,
@@ -664,10 +745,16 @@ pub async fn run(
         }
     }
 
-    // Agotadas las rondas: una última llamada sin herramientas para cerrar.
+    // Agotadas las rondas de herramientas: última llamada SIN herramientas.
+    // Si el modelo aún devolviera tool_calls, NO se ejecutan (review PR #84).
     let reply = llm_chat(config, &turns, &catalogue, false).await?;
     Ok(RunOutput {
-        text: reply.text,
+        text: if reply.text.is_empty() {
+            "I reached the tool-call limit before producing a final answer. Please try again."
+                .to_string()
+        } else {
+            reply.text
+        },
         trace,
     })
 }

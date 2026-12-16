@@ -4,8 +4,9 @@
 //! chat pertenezca al admin autenticado.
 
 use larust_support::axum::extract::Path;
+use larust_support::axum::http::header;
 use larust_support::axum::http::StatusCode;
-use larust_support::axum::response::Response;
+use larust_support::axum::response::{IntoResponse, Response};
 use larust_support::axum::Json;
 use larust_support::serde_json::{json, Value};
 
@@ -92,8 +93,63 @@ impl AgentController {
             &[Value::from(id)],
         )
         .await;
-        let _ = db::execute("DELETE FROM `ai_chats` WHERE `id` = ?", &[Value::from(id)]).await;
-        resource(Value::Array(Vec::new()), "The chat has been deleted.")
+        let _ = db::execute(
+            "DELETE FROM `ai_chats` WHERE `id` = ?",
+            &[Value::from(id)],
+        )
+        .await;
+        resource(
+            Value::Array(Vec::new()),
+            "The chat has been deleted.",
+        )
+    }
+
+    /// `GET /api/admin/agent/chats/{id}/attachments/{file}` - sirve un adjunto
+    /// desde el almacenamiento privado tras verificar la propiedad del chat.
+    /// Las imágenes del agente NO cuelgan de `public/storage` (review PR #84).
+    pub async fn attachment(admin: auth::Admin, Path((id, file)): Path<(i64, String)>) -> Response {
+        let owned = db::select_one(
+            "SELECT `id` FROM `ai_chats` WHERE `id` = ? AND `admin_id` = ? LIMIT 1",
+            &[Value::from(id), Value::from(admin.id)],
+        )
+        .await
+        .ok()
+        .flatten();
+        if owned.is_none() {
+            return message(StatusCode::NOT_FOUND, "Chat not found.");
+        }
+        let safe: String = file
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            .collect();
+        if safe.is_empty() || safe.contains("..") {
+            return message(StatusCode::NOT_FOUND, "Attachment not found.");
+        }
+        let path = crate::paths()
+            .join("storage/ai/chats")
+            .join(id.to_string())
+            .join(safe);
+        let Ok(bytes) = std::fs::read(&path) else {
+            return message(StatusCode::NOT_FOUND, "Attachment not found.");
+        };
+        let mime = match path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(|extension| extension.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("png") => "image/png",
+            Some("jpg") | Some("jpeg") => "image/jpeg",
+            Some("webp") => "image/webp",
+            Some("gif") => "image/gif",
+            _ => "application/octet-stream",
+        };
+        (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, mime.to_string())],
+            bytes,
+        )
+            .into_response()
     }
 
     /// `POST /api/admin/agent/chats/{id}/messages` - `{content, attachments?}`.
@@ -192,8 +248,9 @@ impl AgentController {
                     db::now_db().replace([':', ' ', '-'], ""),
                     safe_name
                 );
-                let folder = format!("ai/chats/{id}");
-                let dir = crate::paths().join("public/storage").join(&folder);
+                // Almacenamiento PRIVADO (no public/storage): los adjuntos del
+                // chat solo se sirven vía endpoint autenticado por chat.
+                let dir = crate::paths().join("storage/ai/chats").join(id.to_string());
                 if std::fs::create_dir_all(&dir).is_err() {
                     return message(
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -207,7 +264,7 @@ impl AgentController {
                         "Could not store the attachment.",
                     );
                 }
-                let url = format!("/storage/{folder}/{filename}");
+                let url = format!("admin/agent/chats/{id}/attachments/{filename}");
                 attachments.push(json!({"name": raw_name, "mime": mime, "url": url}));
                 saved_paths.push((url, mime, decoded));
             }
@@ -219,29 +276,47 @@ impl AgentController {
             json!(attachments)
         };
 
-        // Historial previo → turnos normalizados (imágenes solo en turnos recientes).
-        let previous = db::select(
-        "SELECT `id`, `role`, `content`, `attachments` FROM `ai_messages` WHERE `chat_id` = ? ORDER BY `id`",
-        &[Value::from(id)],
-    )
-    .await
-    .unwrap_or_default();
+        // Historial previo → turnos normalizados. Solo la ventana reciente:
+        // el coste no crece con la antigüedad del chat (review PR #84).
+        let mut previous = db::select(
+            "SELECT `id`, `role`, `content`, `attachments` FROM `ai_messages` \
+             WHERE `chat_id` = ? ORDER BY `id` DESC LIMIT 30",
+            &[Value::from(id)],
+        )
+        .await
+        .unwrap_or_default();
+        previous.reverse();
         let max_id = previous
             .iter()
             .filter_map(|row| row["id"].as_i64())
             .max()
             .unwrap_or(0);
         let include_images_from = max_id.saturating_sub(6);
+        // Los adjuntos se resuelven de su URL: los recién subidos vienen en
+        // memoria; los históricos se leen del disco (privado) por la ruta
+        // `admin/agent/chats/{id}/attachments/{file}` que guardaron.
         let saved: Vec<(String, String, Vec<u8>)> = saved_paths.clone();
         let history = agent::turns_from_rows(
             &previous,
             include_images_from,
             &move |attachment: &Value| {
                 let url = attachment["url"].as_str()?;
-                saved
-                    .iter()
-                    .find(|(saved_url, _, _)| saved_url == url)
-                    .cloned()
+                let mime = attachment["mime"].as_str()?.to_string();
+                if let Some((_, _, bytes)) =
+                    saved.iter().find(|(saved_url, _, _)| saved_url == url)
+                {
+                    return Some((mime, url.to_string(), bytes.clone()));
+                }
+                // Histórico: leer del almacenamiento privado del chat.
+                let rest = url.strip_prefix(&format!("admin/agent/chats/{id}/attachments/"))?;
+                if rest.is_empty() || rest.contains("..") || rest.contains('/') {
+                    return None;
+                }
+                let path = crate::paths()
+                    .join("storage/ai/chats")
+                    .join(id.to_string())
+                    .join(rest);
+                std::fs::read(path).ok().map(|bytes| (mime, url.to_string(), bytes))
             },
         );
 

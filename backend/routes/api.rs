@@ -681,6 +681,10 @@ pub fn routes() -> Router {
         .post("/admin/agent/chats", AgentController::create_chat)
         .get("/admin/agent/chats/{id}", AgentController::chat_messages)
         .delete("/admin/agent/chats/{id}", AgentController::delete_chat)
+        .get(
+            "/admin/agent/chats/{id}/attachments/{file}",
+            AgentController::attachment,
+        )
         .post(
             "/admin/agent/chats/{id}/messages",
             AgentController::send_message,

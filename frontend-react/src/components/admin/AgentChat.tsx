@@ -8,7 +8,7 @@ import {
   IconX,
   IconTool,
 } from '@tabler/icons-react';
-import { api } from '../../api/client';
+import { api, apiUrl } from '../../api/client';
 import { t } from '../../i18n';
 
 // Chat flotante del agente IA en el panel (épica #78, issue #81). El botón
@@ -44,6 +44,44 @@ interface PendingImage {
 }
 
 const STATUS_EVENT = 'ai-agent-status';
+
+// Los adjuntos viven tras autenticación (endpoint del chat, review PR #84):
+// se descargan con el token admin y se muestran como blob URLs.
+const imageBlobCache = new Map<string, string>();
+
+function AgentImage({ url, className, alt }: { url: string; className?: string; alt: string }) {
+  const [src, setSrc] = useState<string | undefined>(() => imageBlobCache.get(url));
+
+  useEffect(() => {
+    let alive = true;
+    const cached = imageBlobCache.get(url);
+    if (cached) {
+      setSrc(cached);
+      return () => {
+        alive = false;
+      };
+    }
+    fetch(apiUrl(url), {
+      headers: { Authorization: `Bearer ${localStorage.getItem('admin_token') ?? ''}` },
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.blob();
+      })
+      .then((blob) => {
+        const objectUrl = URL.createObjectURL(blob);
+        imageBlobCache.set(url, objectUrl);
+        if (alive) setSrc(objectUrl);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+
+  if (!src) return null;
+  return <img className={className} src={src} alt={alt} />;
+}
 
 export function AgentChat() {
   const [status, setStatus] = useState<AgentStatus | null>(null);
@@ -141,11 +179,16 @@ export function AgentChat() {
     if (!content && images.length === 0) return;
     setSending(true);
     setError(null);
+    // Si el envío falla tras crear el chat, se borra el chat huérfano
+    // recién creado para que no quede sin título en el histórico
+    // (review PR #84).
+    let createdNow: number | null = null;
     try {
       let id = chatId;
       if (!id) {
         const chat: ChatRow = await api.adminPost('admin/agent/chats');
         id = chat.id;
+        createdNow = id;
         setChatId(id);
       }
       const payload = {
@@ -158,6 +201,10 @@ export function AgentChat() {
       setImages([]);
       void loadChats();
     } catch (sendError: any) {
+      if (createdNow) {
+        setChatId(null);
+        api.adminDelete(`admin/agent/chats/${createdNow}`).catch(() => undefined);
+      }
       setError(sendError?.message ?? 'The agent could not answer.');
     } finally {
       setSending(false);
@@ -236,10 +283,10 @@ export function AgentChat() {
                   return (
                     <div key={message.id} className={`agent-bubble ${message.role}`}>
                       {attachmentsOf(message).map((attachment: any, index: number) => (
-                        <img
+                        <AgentImage
                           key={index}
                           className="agent-thumb"
-                          src={attachment.url}
+                          url={attachment.url}
                           alt={attachment.name ?? `image-${index}`}
                         />
                       ))}
