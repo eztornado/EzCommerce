@@ -1057,7 +1057,7 @@ impl AdminSettingController {
 
         let base = base_url.trim_end_matches('/');
         let started = std::time::Instant::now();
-        let client = ai_http_client();
+        let client = ai_test_http_client();
         let request = match api_format.as_str() {
             "anthropic" => client
                 .post(format!("{base}/v1/messages"))
@@ -1112,6 +1112,9 @@ impl AdminSettingController {
                 _ if code == 400 && provider.to_lowercase().contains("model") => {
                     format!("The model '{model}' was not accepted by the provider: {provider}")
                 }
+                300..=399 => format!(
+                    "The base URL answered with a redirect (HTTP {code}): LLM endpoints should not redirect, so check the base URL. Provider: {provider}"
+                ),
                 _ => format!("HTTP {code}: {provider}"),
             };
             return resource(json!({"ok": false, "error": hint}), Value::Null);
@@ -1407,11 +1410,13 @@ const AI_TEST_PROMPT: &str = "Reply with exactly: OK";
 
 /// Cliente HTTP compartido de los tests de conexión (pool/TLS una sola vez).
 /// Sin redirects: un 302 hacia metadata invalidaría el bloqueo del host
-/// inicial y reenviaría el POST con la API key a otro destino.
-static AI_HTTP_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+/// inicial y reenviaría el POST con la API key a otro destino. Específico del
+/// test: no reutilizar para el agente (#80/#81) sin revisar la política de
+/// redirects (su LLM legítimo podría 3xx hacia otra ruta del mismo host).
+static AI_TEST_HTTP_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
 
-fn ai_http_client() -> &'static reqwest::Client {
-    AI_HTTP_CLIENT.get_or_init(|| {
+fn ai_test_http_client() -> &'static reqwest::Client {
+    AI_TEST_HTTP_CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
