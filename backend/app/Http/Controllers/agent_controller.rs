@@ -403,13 +403,19 @@ impl AgentController {
                     .map(|bytes| (mime, url.to_string(), bytes))
             },
         );
-        // Nota (review PR #84 r3): este recorte deja sitio para el turno
-        // nuevo. `run()` re-trunca tras el push y `Vec::split_off` conserva
-        // la COLA, así que con la ventana llena lo que cae es el turno
-        // previo más antiguo — el turno del admin SIEMPRE queda dentro
-        // (verificado empíricamente con 24 previos).
-        if history.len() > agent::HISTORY_WINDOW {
-            history = history.split_off(history.len() - agent::HISTORY_WINDOW);
+        // Recorte (review PR #84 r4): deja sitio para el turno nuevo
+        // (HISTORY_WINDOW - 1; run() re-trunca tras el push y split_off
+        // conserva la COLA) y descarta turnos iniciales no-user: en
+        // Anthropic `llm_chat` ignora los turnos no-user del inicio, así
+        // que el historial debe empezar por un turno `user`.
+        let max_previous = agent::HISTORY_WINDOW.saturating_sub(1);
+        if history.len() > max_previous {
+            history = history.split_off(history.len() - max_previous);
+        }
+        if let Some(index) = history.iter().position(|turn| turn.role == "user") {
+            history.drain(..index);
+        } else {
+            history.clear();
         }
 
         // Conexión LLM validada desde la config (#79).
